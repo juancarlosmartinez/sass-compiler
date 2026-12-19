@@ -346,6 +346,29 @@ describe('Compiler', () => {
         }
     });
 
+    it('should keep css files generated with a prefixed output filename', async () => {
+        const entries = [{
+            baseDir: 'test/compile/scss',
+            outputConfig: {
+                directory: 'test/compile/css/v1',
+                filename: 'app-[name].css'
+            },
+            filenames: /\.scss$/
+        }];
+
+        await Compiler.build().compile({entries});
+        expect(await exists('test/compile/css/v1/app-test.css')).toBe(true);
+
+        // A second run cleans the output directory: the generated file must survive it
+        await Compiler.build().compile({entries});
+        expect(await exists('test/compile/css/v1/app-test.css')).toBe(true);
+
+        // Once the source is deleted, the next run removes it
+        await unlink('test/compile/scss/test.scss');
+        await Compiler.build().compile({entries});
+        expect(await exists('test/compile/css/v1/app-test.css')).toBe(false);
+    });
+
     it('should generate css files with custom output filename', async () => {
         const compiler = Compiler.build();
 

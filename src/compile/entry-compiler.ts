@@ -14,6 +14,9 @@ import {ChangeQueue} from "./event/change-queue";
 import {ChangeEvent} from "./event/change-event";
 
 const SASS_EXTENSIONS = ['.scss', '.sass'];
+const NAME_PLACEHOLDER = '[name]';
+const HASH_PLACEHOLDER = '[hash]';
+const HASH_LENGTH = 8;
 
 type BuildOptions = {
     options?: CompilerOptions;
@@ -32,6 +35,7 @@ export class EntryCompiler {
     private readonly outputDir: string;
     private readonly filename: string;
     private readonly filenames: RegExp;
+    private readonly outputFileNamePattern: RegExp | null;
     private readonly minify: boolean;
     private readonly sourceMap: boolean;
     private readonly manifest?: Manifest;
@@ -46,6 +50,7 @@ export class EntryCompiler {
         this.outputDir = entry.outputConfig.directory;
         this.filename = entry.outputConfig.filename;
         this.filenames = entry.filenames;
+        this.outputFileNamePattern = this.buildOutputFileNamePattern();
 
         if (manifest) {
             this.manifest = manifest;
@@ -220,10 +225,7 @@ export class EntryCompiler {
                 continue;
             }
 
-            const outputExt = path.extname(outputFile.name);
-            const outputBaseName = this.getBaseName(outputFile.name, outputExt);
-
-            if (outputBaseName === filename) {
+            if (this.getBaseName(outputFile.name) === filename) {
                 const outputPath = path.join(targetDir, outputFile.name);
                 log(`Deleting file ${outputPath}`);
                 await unlink(outputPath).catch(err => {
@@ -314,9 +316,13 @@ export class EntryCompiler {
                                 console.error(`Error deleting directory ${outputDir}: ${err}`);
                             });
                         } else {
-                            const inputFiles = await readdir(inputDir);
-                            const generatedBaseName = this.getBaseName(file, extension);
+                            const generatedBaseName = this.getBaseName(file);
+                            if (generatedBaseName === null) {
+                                // Not generated from the filename template: leave it alone
+                                return;
+                            }
 
+                            const inputFiles = await readdir(inputDir);
                             const exists = inputFiles.find(inputFile => {
                                 const ext = path.extname(inputFile);
                                 return generatedBaseName == path.basename(inputFile, ext) && this.matchFile(inputFile);
@@ -386,73 +392,71 @@ export class EntryCompiler {
         }
     }
 
+    /**
+     * Build the output file name from the `filename` template, replacing every `[name]` and `[hash]`.
+     * @param file The source file path
+     * @param content The compiled CSS, used for `[hash]`
+     * @private
+     */
     private buildOutputFileName(file: string, content: string): string {
-        const ext = path.extname(file);
-        const filename = path.basename(file);
+        const name = path.basename(file, path.extname(file));
 
-        let outputExtension = '.css';
-        const variables: string[] = [];
-        if (this.filename) {
-            // Identify all template variables in the output filename
-            const match = this.filename.match(/\[([^\]]+)]/g);
-
-            if (match) {
-                match.forEach(variable => {
-                    variables.push(variable.replace(/[[\]]/g, ''));
-                });
-            }
-
-            outputExtension = path.extname(this.filename) || outputExtension;
+        if (!this.filename) {
+            return `${name}.css`;
         }
 
-        let outputFilename: string = (this.filename||filename).replace(ext, outputExtension);
+        let outputFilename = this.filename;
+        if (outputFilename.includes(HASH_PLACEHOLDER)) {
+            const hash = crypto.createHash('md5').update(content).digest('hex').substring(0, HASH_LENGTH);
+            outputFilename = outputFilename.split(HASH_PLACEHOLDER).join(hash);
+        }
 
-        variables.forEach(variable => {
-            switch (variable) {
-                case 'name':
-                    outputFilename = outputFilename.replace('[name]', path.basename(file, ext));
-                    break;
-                case 'hash': {
-                        const hash = crypto.createHash('md5').update(content).digest('hex').substring(0, 8);
-                        outputFilename = outputFilename.replace('[hash]', hash);
-                    }
-                    break;
-            }
-        });
-
-        return outputFilename;
+        return outputFilename.split(NAME_PLACEHOLDER).join(name);
     }
 
-    private getBaseName(file: string, extension: string): string {
-
-        let baseName: string;
-
-
-        if (this.filename) {
-            // Identify all template variables in the output filename
-            const match = this.filename.match(/\[([^\]]+)]/g);
-            const variables = match?.map(variable => variable.replace(/[[\]]/g, '')) || [];
-
-            const filenameParts = file.split('.');
-
-            baseName = this.filename.replace(extension, '');
-            variables.forEach((variable, idx) => {
-                switch (variable) {
-                    case 'name':
-                        baseName = baseName.replace('[name]', filenameParts[idx]);
-                        break;
-                    default:
-                        baseName = baseName.replace(`[${variable}]`, '');
-                        break;
-                }
-            });
-        } else {
-            baseName = path.basename(file, path.extname(file));
+    /**
+     * Build a regex that matches the file names generated from the `filename` template, capturing `[name]`.
+     * It is the inverse of buildOutputFileName.
+     * @private
+     */
+    private buildOutputFileNamePattern(): RegExp | null {
+        if (!this.filename || !this.filename.includes(NAME_PLACEHOLDER)) {
+            return null;
         }
 
-        // Remove any trailing dots or underscores
-        baseName = baseName.replace(/[._]+$/, '');
+        let nameSeen = false;
+        const source = this.filename
+            .split(/(\[name]|\[hash])/)
+            .map(part => {
+                switch (part) {
+                    case NAME_PLACEHOLDER:
+                        if (nameSeen) {
+                            return '\\k<name>';
+                        }
+                        nameSeen = true;
+                        return '(?<name>.+)';
+                    case HASH_PLACEHOLDER:
+                        return `[0-9a-f]{${HASH_LENGTH}}`;
+                    default:
+                        return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                }
+            })
+            .join('');
 
-        return baseName;
+        return new RegExp(`^${source}$`);
+    }
+
+    /**
+     * Get the source file name (without extension) that an output file was generated from.
+     * @param file The output file name
+     * @returns The source name, or null if the file does not match the `filename` template
+     * @private
+     */
+    private getBaseName(file: string): string | null {
+        if (!this.filename) {
+            return path.basename(file, path.extname(file));
+        }
+
+        return this.outputFileNamePattern?.exec(file)?.groups?.name ?? null;
     }
 }
