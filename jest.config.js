@@ -2,7 +2,8 @@
 module.exports = {
     testEnvironment: "node",
     transform: {
-        "^.+.tsx?$": ["ts-jest",{}],
+        // The tests need the Jest types, which the build tsconfig does not include
+        "^.+.tsx?$": ["ts-jest", {tsconfig: "tsconfig.test.json"}],
     },
     collectCoverage: true,
     collectCoverageFrom: ["src/**/*.ts"],
