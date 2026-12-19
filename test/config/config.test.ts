@@ -1,5 +1,13 @@
-import {loader} from "../../src/config/config";
+import {afterEach, beforeEach, describe, it} from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {loader, normalizeEntry} from "../../src/config/config";
+import {CompileError} from "../../src/compile/compile-error";
 import {Log} from "../../src/util/log";
+
+const DEFAULT_FILENAMES = '^[^_.].*\\.(scss|sass)$';
 
 describe("Tests for compiler configuration", () => {
 
@@ -10,10 +18,10 @@ describe("Tests for compiler configuration", () => {
     it('should load the default configuration', async () => {
         const config = await loader({});
 
-        expect(config.entries.length).toBe(1);
-        expect(config.entries[0].baseDir).toBe('.');
-        expect(config.entries[0].outputConfig.directory).toBe('.');
-        expect(config.entries[0].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries.length, 1);
+        assert.equal(config.entries[0].baseDir, '.');
+        assert.equal(config.entries[0].outputConfig.directory, '.');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the empty user configuration', async () => {
@@ -21,10 +29,10 @@ describe("Tests for compiler configuration", () => {
             config: 'test/config/test-config.js'
         });
 
-        expect(config.entries.length).toBe(1);
-        expect(config.entries[0].baseDir).toBe('.');
-        expect(config.entries[0].outputConfig.directory).toBe('.');
-        expect(config.entries[0].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries.length, 1);
+        assert.equal(config.entries[0].baseDir, '.');
+        assert.equal(config.entries[0].outputConfig.directory, '.');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the user configuration with an empty entry array', async () => {
@@ -32,10 +40,10 @@ describe("Tests for compiler configuration", () => {
             config: 'test/config/test-config-2.js'
         });
 
-        expect(config.entries.length).toBe(1);
-        expect(config.entries[0].baseDir).toBe('.');
-        expect(config.entries[0].outputConfig.directory).toBe('.');
-        expect(config.entries[0].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries.length, 1);
+        assert.equal(config.entries[0].baseDir, '.');
+        assert.equal(config.entries[0].outputConfig.directory, '.');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the user configuration with few entries', async () => {
@@ -43,31 +51,198 @@ describe("Tests for compiler configuration", () => {
             config: 'test/config/test-config-3.js'
         });
 
-        expect(config.entries.sort().length).toBe(4);
+        assert.equal(config.entries.sort().length, 4);
 
-        expect(config.entries[0].baseDir).toBe('test/fixtures');
-        expect(config.entries[0].outputConfig.directory).toBe('test/fixtures');
-        expect(config.entries[0].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[0].baseDir, 'test/fixtures');
+        assert.equal(config.entries[0].outputConfig.directory, 'test/fixtures');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
 
-        expect(config.entries[1].baseDir).toBe('.');
-        expect(config.entries[1].outputConfig.directory).toBe('test/css');
-        expect(config.entries[1].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[1].baseDir, '.');
+        assert.equal(config.entries[1].outputConfig.directory, 'test/css');
+        assert.equal(config.entries[1].filenames.source, DEFAULT_FILENAMES);
 
-        expect(config.entries[2].baseDir).toBe('test/fixtures');
-        expect(config.entries[2].outputConfig.directory).toBe('test/css');
-        expect(config.entries[2].filenames.source).toBe('^[A-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[2].baseDir, 'test/fixtures');
+        assert.equal(config.entries[2].outputConfig.directory, 'test/css');
+        assert.equal(config.entries[2].filenames.source, '^[A-Z].+\\.(scss|sass)$');
 
-        expect(config.entries[3].baseDir).toBe('.');
-        expect(config.entries[3].outputConfig.directory).toBe('.');
-        expect(config.entries[3].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[3].baseDir, '.');
+        assert.equal(config.entries[3].outputConfig.directory, '.');
+        assert.equal(config.entries[3].filenames.source, DEFAULT_FILENAMES);
+    });
+
+    it('should load the alternative format (outputDir + output)', async () => {
+        const config = await loader({
+            config: 'test/config/test-config-5.js'
+        });
+
+        assert.equal(config.entries.length, 1);
+        assert.equal(config.entries[0].baseDir, 'test/fixtures');
+        assert.deepEqual(config.entries[0].outputConfig, {
+            directory: 'test/css',
+            filename: '[name].[hash].css',
+            manifest: {
+                path: 'test',
+            },
+        });
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
+    });
+
+    it('should apply the top-level output and give precedence to outputConfig', async () => {
+        const config = await loader({
+            config: 'test/config/test-config-6.js'
+        });
+
+        assert.equal(config.entries.length, 2);
+
+        assert.deepEqual(config.entries[0].outputConfig, {
+            directory: 'test/a-css',
+            filename: '[name].min.css',
+            manifest: {
+                path: 'test',
+                filename: 'assets.json',
+            },
+        });
+        assert.equal(config.entries[0].minify, undefined);
+        assert.equal(config.entries[0].sourceMap, undefined);
+
+        assert.deepEqual(config.entries[1].outputConfig, {
+            directory: 'test/b-css',
+            filename: '[name].css',
+            manifest: {
+                path: 'test',
+                filename: 'assets.json',
+            },
+        });
+        assert.equal(config.entries[1].minify, false);
+        assert.equal(config.entries[1].sourceMap, true);
+    });
+
+    it('should fill the filename when outputConfig is partial', async () => {
+        const config = await loader({
+            config: 'test/config/test-config-3.js'
+        });
+
+        assert.equal(config.entries[1].outputConfig.filename, '[name].css');
     });
 
     it('should fail to load the user configuration with invalid entry', async () => {
-        await loader({
+        const promise = loader({
             config: 'test/config/test-config-4.js'
-        }).catch(err => {
-            expect(err).toBeInstanceOf(Error);
-            expect(err.message).toBe(`Configuration file not found: test/config/test-config-4.js`);
+        });
+
+        await assert.rejects(promise, (err: unknown) => {
+            assert.ok(err instanceof CompileError);
+            assert.equal(err.message, 'Configuration file not found: test/config/test-config-4.js');
+            return true;
+        });
+    });
+
+    it('should load the user configuration from an absolute path', async () => {
+        const config = await loader({
+            config: path.resolve('test/config/test-config-3.js')
+        });
+
+        assert.equal(config.entries.length, 4);
+        assert.equal(config.entries[0].baseDir, 'test/fixtures');
+    });
+
+    it('should fail to load a missing configuration from an absolute path', async () => {
+        const missing = path.resolve('test/config/test-config-4.js');
+
+        await assert.rejects(loader({
+            config: missing
+        }), {message: `Configuration file not found: ${missing}`});
+    });
+
+    it('should use the default template for an empty filename', () => {
+        for (const entry of [
+            {baseDir: 'scss', outputConfig: {directory: 'css', filename: ''}},
+            {baseDir: 'scss', outputDir: 'css', output: {filename: ''}},
+        ]) {
+            assert.equal(normalizeEntry(entry).outputConfig.filename, '[name].css');
+        }
+    });
+
+    describe('default filenames', () => {
+        for (const file of ['a.scss', 'main.scss', 'main.sass', '960-grid.scss', 'main.theme.scss']) {
+            it(`should compile ${file}`, async () => {
+                const {entries: [entry]} = await loader({});
+                assert.equal(entry.filenames.test(file), true);
+            });
+        }
+
+        for (const file of ['_vars.scss', '_a.sass', '.hidden.scss', 'main.css', 'main.scss.map']) {
+            it(`should skip ${file}`, async () => {
+                const {entries: [entry]} = await loader({});
+                assert.equal(entry.filenames.test(file), false);
+            });
+        }
+    });
+
+    describe('module formats', () => {
+        const entries = "[{baseDir: 'scss', outputDir: 'css'}]";
+        let tmpDir: string;
+        let originalCwd: string;
+
+        // Each test gets its own directory: import() caches the modules by path
+        beforeEach(() => {
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sass-compiler-config'));
+            originalCwd = process.cwd();
+        });
+
+        afterEach(() => {
+            process.chdir(originalCwd);
+            fs.rmSync(tmpDir, {recursive: true, force: true});
+        });
+
+        const write = (file: string, content: string): string => {
+            const filePath = path.join(tmpDir, file);
+            fs.writeFileSync(filePath, content);
+            return filePath;
+        };
+
+        const assertLoaded = (config: Awaited<ReturnType<typeof loader>>) => {
+            assert.equal(config.entries.length, 1);
+            assert.equal(config.entries[0].baseDir, 'scss');
+            assert.equal(config.entries[0].outputConfig.directory, 'css');
+        };
+
+        for (const [description, file, content] of [
+            ['a .mjs file with export default', 'config.mjs', `export default {entries: ${entries}};`],
+            ['a .mjs file with named exports', 'config.mjs', `export const entries = ${entries};`],
+            ['a .mjs file with top-level await', 'config.mjs',
+                `const outputDir = await Promise.resolve('css');\nexport default {entries: [{baseDir: 'scss', outputDir}]};`],
+            ['a .cjs file', 'config.cjs', `module.exports = {entries: ${entries}};`],
+            ['a CommonJS file compiled from an ES module', 'config.js',
+                `Object.defineProperty(exports, '__esModule', {value: true});\nexports.default = {entries: ${entries}};`],
+        ]) {
+            it(`should load ${description}`, async () => {
+                assertLoaded(await loader({config: write(file, content)}));
+            });
+        }
+
+        it('should load a .js file with export default in a "type": "module" package', async () => {
+            write('package.json', JSON.stringify({type: 'module'}));
+
+            assertLoaded(await loader({config: write('sass-compiler.config.js', `export default {entries: ${entries}};`)}));
+        });
+
+        for (const file of ['sass-compiler.config.mjs', 'sass-compiler.config.cjs']) {
+            it(`should find ${file} in the working directory`, async () => {
+                const content = file.endsWith('.mjs') ? `export default {entries: ${entries}};` : `module.exports = {entries: ${entries}};`;
+                write(file, content);
+                process.chdir(tmpDir);
+
+                assertLoaded(await loader({}));
+            });
+        }
+
+        it('should prefer sass-compiler.config.js over the other default files', async () => {
+            write('sass-compiler.config.js', `module.exports = {entries: ${entries}};`);
+            write('sass-compiler.config.mjs', `export default {entries: [{baseDir: 'other', outputDir: 'other'}]};`);
+            process.chdir(tmpDir);
+
+            assertLoaded(await loader({}));
         });
     });
 });

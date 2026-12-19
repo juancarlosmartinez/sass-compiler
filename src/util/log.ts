@@ -20,9 +20,9 @@ export class Log {
 }
 
 
+/**
+ * Log a message in verbose mode. Without Log.init, as when the library is used directly, nothing is logged.
+ */
 export const log = (message: string): void => {
-    if (!instance) {
-        throw new Error('Log not initialized');
-    }
-    return instance.log(message);
+    instance?.log(message);
 }

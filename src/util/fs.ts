@@ -1,21 +1,28 @@
 
 import fs from "node:fs/promises";
+import path from "node:path";
 
 const exists = async (file: string): Promise<boolean> => {
     return fs.access(file).then(() => true).catch(() => false);
 }
 
-const writeFile = async (path: string, data: string) => {
-    const dir = path.split("/").slice(0, -1).join("/");
-    await fs.mkdir(dir, {
+/**
+ * Write a file, creating its directory. The data is written to a temporary file that then replaces the target, so
+ * that whoever reads it (a dev server, a live reload) never finds it missing or half written.
+ */
+const writeFile = async (file: string, data: string) => {
+    await fs.mkdir(path.dirname(file), {
         recursive: true
     });
 
-    if (await exists(path)) {
-        await fs.unlink(path);
+    const tmpFile = `${file}.${process.pid}.tmp`;
+    try {
+        await fs.writeFile(tmpFile, data);
+        await fs.rename(tmpFile, file);
+    } catch (err) {
+        await fs.rm(tmpFile, {force: true});
+        throw err;
     }
-
-    await fs.writeFile(path, data);
 }
 
 const isDir = async (path: string): Promise<boolean> => {

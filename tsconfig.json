@@ -6,12 +6,15 @@
     "node_modules"
   ],
   "compilerOptions": {
+    "rootDir": "./src",
     "outDir": "./dist",
-    "declaration": false,
+    "declaration": true,
     "declarationMap": false,
     "target": "ES6",
-    "module": "CommonJS",
-    "moduleResolution": "node",
+    "module": "node16",
+    "moduleResolution": "node16",
+    "lib": ["ES2022"],
+    "types": ["node"],
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

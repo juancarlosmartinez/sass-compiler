@@ -1,36 +1,93 @@
+import {afterEach, beforeEach, describe, it} from 'node:test';
+import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import {copyFile, access, mkdtemp, rm} from "node:fs/promises";
-import {ChildProcess, ChildProcessWithoutNullStreams, spawn} from "node:child_process";
+import {ChildProcess, ChildProcessWithoutNullStreams, spawn, spawnSync} from "node:child_process";
+import {waitFor} from '../helpers/wait-for';
+
+// The tests run from the repository root (the compiled tests live in build/, so __dirname cannot be used)
+const testDir = path.resolve('test', 'bin');
 
 let tmpDir: string;
 let executable: string;
 
 beforeEach(async () => {
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'sass-compiler'));
-    executable = path.join(tmpDir, 'index.js');
+    executable = path.join(tmpDir, 'cli.js');
     await Promise.all([
         build({
-            entryPoints: [path.join(__dirname, '..', '..', 'src', "index.ts")],
+            entryPoints: [path.resolve('src', 'cli.ts')],
             platform: 'node',
             bundle: true,
             outfile: executable,
         }),
-        copyFile(path.join(__dirname, 'sass-compiler.config.js'), path.join(tmpDir, 'sass-compiler.config.js')),
-        copyFile(path.join(__dirname, 'test.scss'), path.join(tmpDir, 'test.scss')),
-        copyFile(path.join(__dirname, '..', '..', 'package.json'), path.join(tmpDir, 'package.json')),
+        copyFile(path.join(testDir, 'sass-compiler.config.js'), path.join(tmpDir, 'sass-compiler.config.js')),
+        copyFile(path.join(testDir, 'test.scss'), path.join(tmpDir, 'test.scss')),
+        copyFile(path.resolve('package.json'), path.join(tmpDir, 'package.json')),
     ])
 })
 
 describe("Compile", () => {
     it("should compile", async () => {
         const code = await run();
-        expect(code).toBe(0);
+        assert.equal(code, 0);
 
         const existsCSSFile = await access(path.join(tmpDir, 'test.css'), fs.constants.F_OK).then(() => true).catch(() => false);
-        expect(existsCSSFile).toBe(true);
+        assert.equal(existsCSSFile, true);
+    });
+
+    it("should run as an executable thanks to the shebang", async () => {
+        // npm installs the bin as an executable file that is run directly, not through `node`
+        fs.chmodSync(executable, 0o755);
+
+        const result = spawnSync(executable, [], {cwd: tmpDir});
+
+        assert.equal(result.error, undefined);
+        assert.equal(result.status, 0);
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), true);
+    });
+
+    it("should show the help and the version without compiling", () => {
+        const help = spawnSync('node', [executable, '--help'], {cwd: tmpDir, encoding: 'utf-8'});
+        assert.equal(help.status, 0);
+        assert.match(help.stdout, /^Usage: sass-compiler \[options\]/);
+        assert.match(help.stdout, /--config <path>/);
+
+        const version = spawnSync('node', [executable, '-v'], {cwd: tmpDir, encoding: 'utf-8'});
+        assert.equal(version.status, 0);
+        assert.equal(version.stdout.trim(), JSON.parse(fs.readFileSync('package.json', 'utf-8')).version);
+
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), false);
+    });
+
+    it("should exit with code 1 on an unknown option, without compiling", () => {
+        const result = spawnSync('node', [executable, '--wacth'], {cwd: tmpDir, encoding: 'utf-8'});
+
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /^Error: Unknown option '--wacth'/);
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), false);
+    });
+
+    it("should exit with code 1 when a file fails to compile", async () => {
+        fs.writeFileSync(path.join(tmpDir, 'broken.scss'), 'body { color: red');
+
+        const code = await run();
+        assert.equal(code, 1);
+
+        // The valid files are compiled anyway
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), true);
+        assert.equal(fs.existsSync(path.join(tmpDir, 'broken.css')), false);
+    });
+
+    it("should compile without a package.json in the working directory", async () => {
+        fs.unlinkSync(path.join(tmpDir, 'package.json'));
+
+        const code = await run();
+        assert.equal(code, 0);
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), true);
     });
 
     it("should delete css file - watch", async () => {
@@ -38,37 +95,35 @@ describe("Compile", () => {
             watch: true
         }) as ChildProcess;
 
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        // Stop the CLI even if an assertion fails, or the test run never ends
+        try {
+            const cssPath = path.join(tmpDir, 'test.css');
+            const scssPath = path.join(tmpDir, 'test.scss');
 
-        const cssPath = path.join(tmpDir, 'test.css');
-        const scssPath = path.join(tmpDir, 'test.scss');
+            // The CLI compiles once the watcher is ready: from then on it sees every change
+            await waitFor(() => fs.existsSync(cssPath), 'the CLI compiles the file');
 
-        const existsCSSFile = await access(cssPath, fs.constants.F_OK).then(() => true).catch(() => false);
-        expect(existsCSSFile).toBe(true);
-
-        expect(fs.existsSync(scssPath)).toBe(true);
-        fs.unlinkSync(scssPath);
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        expect(fs.existsSync(scssPath)).toBe(false);
-        expect(fs.existsSync(cssPath)).toBe(false);
-
-        child.kill();
+            fs.unlinkSync(scssPath);
+            await waitFor(() => !fs.existsSync(cssPath), 'the css is deleted');
+        } finally {
+            child.kill();
+        }
     });
 
     it("should delete css file - initial", async () => {
         const code = await run();
-        expect(code).toBe(0);
+        assert.equal(code, 0);
 
         const existsCSSFile = await access(path.join(tmpDir, 'test.css'), fs.constants.F_OK).then(() => true).catch(() => false);
-        expect(existsCSSFile).toBe(true);
+        assert.equal(existsCSSFile, true);
 
         fs.unlinkSync(path.join(tmpDir, 'test.scss'));
 
         const code2 = await run();
-        expect(code2).toBe(0);
+        assert.equal(code2, 0);
 
         const existsCSSFile2 = await access(path.join(tmpDir, 'test.css'), fs.constants.F_OK).then(() => true).catch(() => false);
-        expect(existsCSSFile2).toBe(false);
+        assert.equal(existsCSSFile2, false);
     });
 });
 
@@ -104,7 +159,8 @@ const run = ({watch}: {watch?: boolean} = {}): Promise<ChildProcessWithoutNullSt
 }
 
 
-afterAll(async () => {
+// Each test builds its own directory
+afterEach(async () => {
     await rm(tmpDir, {
         force: true,
         recursive: true

@@ -3,15 +3,16 @@
   "version": "1.0.1",
   "description": "A compiler for scss and sass files to css",
   "main": "dist/index.js",
-  "types": "index.d.ts",
+  "types": "dist/index.d.ts",
   "type": "commonjs",
   "bin": {
-    "sass-compiler": "dist/index.js"
+    "sass-compiler": "dist/cli.js"
   },
   "scripts": {
     "build": "rm -rf dist && tsc --build && rm -rf dist/tsconfig.tsbuildinfo",
     "dev": "tsc --build --watch",
-    "test": "jest --runInBand",
+    "build:test": "rm -rf build coverage && mkdir coverage && tsc -p tsconfig.test.json",
+    "test": "npm run build:test && node --test --test-concurrency=1 --enable-source-maps --experimental-test-coverage --test-coverage-include=\"**/src/**\" --test-coverage-lines=95 --test-coverage-branches=93 --test-coverage-functions=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"build/test/**/*.test.js\"",
     "lint": "eslint ."
   },
   "repository": {
@@ -31,28 +32,21 @@
     "css"
   ],
   "files": [
-    "dist",
-    "index.d.ts",
-    "index.js"
+    "dist"
   ],
   "engines": {
     "node": ">=20.0"
   },
   "dependencies": {
     "chokidar": "^4.0.3",
-    "sass": "^1.96.0",
-    "yargs": "^17.7.2"
+    "sass": "^1.96.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.1",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^24.10.3",
-    "@types/yargs": "^17.0.35",
-    "esbuild": "^0.27.1",
-    "eslint": "^9.39.1",
-    "jest": "^30.2.0",
-    "ts-jest": "^29.4.6",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.49.0"
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
   }
 }

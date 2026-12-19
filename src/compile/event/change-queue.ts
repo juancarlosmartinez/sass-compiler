@@ -7,7 +7,7 @@ export class ChangeQueue {
 
     /* INSTANCE */
     private readonly queue: ChangeEvent[] = [];
-    private processing: boolean = false;
+    private processing: Promise<void> | null = null;
     private interval: NodeJS.Timeout|null = null;
     public constructor() {
         this.start();
@@ -16,14 +16,13 @@ export class ChangeQueue {
     private start(): void {
         this.interval = setInterval(() => {
             if (!this.processing && this.queue.length > 0) {
-                this.processing = true;
                 const event = this.queue.shift()!;
                 log(`Processing event ${event.event}`);
-                event.process()
-                    .then(() => {})
+                this.processing = event.process()
+                    // The event reports its own errors
                     .catch(() => {})
                     .finally(() => {
-                        this.processing = false;
+                        this.processing = null;
                     })
                 ;
             }
@@ -34,10 +33,15 @@ export class ChangeQueue {
         this.queue.push(event);
     }
 
-    public stop(): void {
+    /**
+     * Stop processing events, discarding the pending ones. Resolves when the event being processed, if any, is done.
+     */
+    public async stop(): Promise<void> {
         if (this.interval) {
             clearInterval(this.interval);
             this.interval = null;
         }
+        this.queue.length = 0;
+        await this.processing;
     }
 }

@@ -4,15 +4,25 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g., v1.0.0)'
+        description: 'Release version (e.g., 1.2.0). The tag adds the "v".'
         required: true
+
+# Two releases at once would race on the version commit
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    # Releases are made from master (git-flow)
+    if: github.ref == 'refs/heads/master'
     permissions:
       contents: write
       id-token: write
+    env:
+      # Passed through the environment, not interpolated into the scripts
+      INPUT_VERSION: ${{ github.event.inputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,48 +33,53 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Updating package.json version
+      - name: Check the version
         run: |
-          VERSION=${{ github.event.inputs.version }}
-          echo "Updating package.json version to ${VERSION}"
-          jq ".version = \"${VERSION}\"" package.json > package.json.tmp
-          mv package.json.tmp package.json
+          # Accept "1.2.0" and "v1.2.0"
+          VERSION="${INPUT_VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid version '${INPUT_VERSION}': expected something like 1.2.0"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" > /dev/null; then
+            echo "::error::The tag v${VERSION} already exists"
+            exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
 
-      - name: Commit package.json
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json
-          git commit -m "chore: version bump to ${{ github.event.inputs.version }}"
-          git push origin HEAD
-
-      - name: Create tag
-        run: |
-          VERSION=${{ github.event.inputs.version }}
-          git tag "v${VERSION}"
-          git push origin --tags
-
-      - name: Creating release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ github.event.inputs.version }}
-          release_name: v${{ github.event.inputs.version }}
-          body: "Release v${{ github.event.inputs.version }} created automatically"
-          draft: false
-          prerelease: false
-
+      # Nothing is pushed or published until the package is checked and built
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Set the version
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
 
       - name: Build
         run: npm run build
 
-      - name: Publish to NPM
+      - name: Commit the version and tag it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git diff --cached --quiet || git commit -m "chore: version bump to ${VERSION}"
+          git tag "v${VERSION}"
+
+      - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --provenance --access public
 
+      - name: Push the version commit and the tag
+        run: git push --atomic origin "HEAD:refs/heads/master" "refs/tags/v${VERSION}"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${VERSION}" --verify-tag --title "v${VERSION}" --generate-notes

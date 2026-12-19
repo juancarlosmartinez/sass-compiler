@@ -43,31 +43,97 @@ module.exports = {
     entries: [
         {
             baseDir: './src/app/scss',
-            outputDir: './src/app/css',
+            outputConfig: {
+                directory: './src/app/css',
+            },
         }
     ]
 }
 ```
 
-It replies the directory structure of the `baseDir` directory in the `outputDir` directory.
+It replicates the directory structure of the `baseDir` directory in the output directory.
+
+The configuration file can be a CommonJS or an ES module: `sass-compiler.config.mjs` and `sass-compiler.config.cjs` are also looked up, in that order after `sass-compiler.config.js`, and a `sass-compiler.config.js` in a project with `"type": "module"` is loaded as an ES module.
+
+```javascript
+// sass-compiler.config.mjs
+export default {
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputConfig: {
+                directory: './src/app/css',
+            },
+        }
+    ]
+}
+```
 
 You can create multiple entries to compile multiple directories.
 
 ## Advanced usage
 There are some options you can use to customize the compilation process.
-- `entries`: An array of objects that specify the input and output directories. Each object should have a `baseDir` property (the directory containing the scss/sass files) and an `outputDir` property (the directory where the compiled css files will be saved).+
-  - `baseDir`: The directory containing the scss/sass files. This
-  - `outputDir`: The directory where the compiled css files will be saved. The directory structure of the `baseDir` directory will be replicated in the `outputDir` directory.
-  - `filenames`: A regex pattern to match the filenames of the scss/sass files to compile.
-  - `minify`: A boolean value that indicates whether to minify the compiled css files. Default is `false`.
-  - `sourceMap`: A boolean value that indicates whether to generate source maps for the compiled css files. Default is `false`.
-- `output`: An optional object that specifies the output options for the compiled css files.
-  - `filename`: The name of the compiled css file. You can use placeholders like `[name]` and `[hash]` to customize the filename.
-    - `[name]`: The name of the scss/sass file without the extension.
-    - `[hash]`: A 8-character hash of the content of the scss/sass file.
-  - `manifest`: An optional object that specifies the manifest options for the compiled css files.
-    - `path`: The path to the manifest file.
-    - `filename`: The name of the manifest file. If not specified, it will default to `manifest.json`.
+
+```javascript
+module.exports = {
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputConfig: {
+                directory: './public/css',
+                filename: '[name].[hash].css',
+                manifest: {
+                    path: './public',
+                    filename: 'manifest.json',
+                },
+            },
+            filenames: /^[^_.].*\.(scss|sass)$/,
+            minify: true,
+            sourceMap: false,
+        }
+    ]
+}
+```
+
+- `entries`: An array of objects, one per directory to compile. Every property is optional.
+  - `baseDir`: The directory containing the scss/sass files. Default is `.`.
+  - `outputConfig`: The output options.
+    - `directory`: The directory where the compiled css files will be saved. The directory structure of `baseDir` is replicated in it. Default is the same directory as `baseDir`.
+    - `filename`: The name of the compiled css file. Default is `[name].css`. You can use these placeholders:
+      - `[name]`: The name of the scss/sass file without the extension.
+      - `[hash]`: An 8-character hash of the compiled css content.
+    - `manifest`: An optional object to generate a JSON manifest that maps each source file (without extension) to its compiled css file.
+      - `path`: The directory where the manifest file is saved.
+      - `filename`: The name of the manifest file. Default is `manifest.json`.
+  - `filenames`: A regex to match the names of the scss/sass files to compile. Default is `/^[^_.].*\.(scss|sass)$/`, which compiles every scss/sass file except partials (files starting with `_`) and hidden files, as Sass does.
+  - `minify`: Whether to minify the compiled css. Default is `true`, or `false` with `--watch`.
+  - `sourceMap`: Whether to generate a source map (`<file>.css.map`) for each compiled css file, linked from a `sourceMappingURL` comment. Default is `false`.
+
+### Alternative format
+The following format is also accepted. Inside an entry, `outputConfig` takes precedence over `outputDir` and `output`.
+
+```javascript
+module.exports = {
+    // Optional: default output options for every entry that does not set its own
+    output: {
+        filename: '[name].[hash].css',
+        manifest: {
+            path: './public',
+        },
+    },
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputDir: './public/css',       // same as outputConfig.directory
+            output: {                        // same as outputConfig.filename / outputConfig.manifest
+                filename: '[name].css',
+            },
+        }
+    ]
+}
+```
+
+Entries that point to the same manifest file share it, so a single manifest can list the files of every entry.
 
 
 ## Development
@@ -79,10 +145,45 @@ sass-compiler --watch
 
 ## Options
 - `--watch`: Watch the files for changes and recompile them on the fly.
-- `--config`: Specify the path to the configuration file. By default, it will look for a `sass-compiler.config.js` file in the root of your project.
+- `--config <path>`: Specify the path to the configuration file (`--config path` or `--config=path`). By default, it will look for a `sass-compiler.config.js`, `sass-compiler.config.mjs` or `sass-compiler.config.cjs` file in the root of your project.
 - `--verbose`: Show more information about the compilation process.
 - `--version` or `-v`: Show the version of the package.
 - `--help` or `-h`: Show the help message.
+
+`--watch` and `--verbose` can be turned off with `--no-watch` and `--no-verbose`. An unknown option, an argument without an option or an option without its value is an error, so that a typo does not go unnoticed.
+
+The command exits with code `1` if the arguments are not valid, a file fails to compile or an entry is invalid (except in `--watch` mode, which reports the errors and keeps watching).
+
+## Programmatic usage
+The package can also be used from your own scripts. `compile` takes the same configuration as `sass-compiler.config.js` and resolves once the files are compiled. TypeScript types are included.
+
+```javascript
+const {compile, CompileError} = require('node-sass-compiler');
+
+compile({
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputConfig: {
+                directory: './src/app/css',
+            },
+        }
+    ]
+}).catch(err => {
+    // A CompileError means that a file failed to compile (the details have been printed) or an entry is invalid
+    console.error(err.message);
+    process.exitCode = 1;
+});
+```
+
+The second argument accepts the `watch` and `verbose` options. In watch mode, `compile` resolves once the initial compilation has finished and returns an object to stop watching:
+
+```javascript
+const compiler = await compile(config, {watch: true});
+
+// Later
+await compiler.stop();
+```
 
 ## Author
 Juan Carlos Martínez - [juancarlosmartinez](https://github.com/juancarlosmartinez)
