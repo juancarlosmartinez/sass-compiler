@@ -134,5 +134,38 @@ sass-compiler --watch
 - `--version` or `-v`: Show the version of the package.
 - `--help` or `-h`: Show the help message.
 
+The command exits with code `1` if a file fails to compile or an entry is invalid (except in `--watch` mode, which reports the errors and keeps watching).
+
+## Programmatic usage
+The package can also be used from your own scripts. `compile` takes the same configuration as `sass-compiler.config.js` and resolves once the files are compiled. TypeScript types are included.
+
+```javascript
+const {compile, CompileError} = require('node-sass-compiler');
+
+compile({
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputConfig: {
+                directory: './src/app/css',
+            },
+        }
+    ]
+}).catch(err => {
+    // A CompileError means that a file failed to compile (the details have been printed) or an entry is invalid
+    console.error(err.message);
+    process.exitCode = 1;
+});
+```
+
+The second argument accepts the `watch` and `verbose` options. In watch mode, `compile` resolves once the initial compilation has finished and returns an object to stop watching:
+
+```javascript
+const compiler = await compile(config, {watch: true});
+
+// Later
+await compiler.stop();
+```
+
 ## Author
 Juan Carlos Martínez - [juancarlosmartinez](https://github.com/juancarlosmartinez)

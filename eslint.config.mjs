@@ -9,7 +9,6 @@ export default tseslint.config(
             'dist',
             'node_modules',
             'coverage',
-            'index.js',
             'jest.config.js',
             'test/**/*.js',
         ]

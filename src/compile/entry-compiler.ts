@@ -201,9 +201,11 @@ export class EntryCompiler {
      * Stop the watcher.
      */
     public async stop(): Promise<void> {
+        // The queue starts with the compiler, so stop it even if the watcher was never created
+        this.changeQueue?.stop();
         if (this._watcher) {
-            this.changeQueue?.stop();
             await this._watcher.close();
+            this._watcher = null;
         }
     }
 

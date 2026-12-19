@@ -3,17 +3,17 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import {copyFile, access, mkdtemp, rm} from "node:fs/promises";
-import {ChildProcess, ChildProcessWithoutNullStreams, spawn} from "node:child_process";
+import {ChildProcess, ChildProcessWithoutNullStreams, spawn, spawnSync} from "node:child_process";
 
 let tmpDir: string;
 let executable: string;
 
 beforeEach(async () => {
     tmpDir = await mkdtemp(path.join(os.tmpdir(), 'sass-compiler'));
-    executable = path.join(tmpDir, 'index.js');
+    executable = path.join(tmpDir, 'cli.js');
     await Promise.all([
         build({
-            entryPoints: [path.join(__dirname, '..', '..', 'src', "index.ts")],
+            entryPoints: [path.join(__dirname, '..', '..', 'src', 'cli.ts')],
             platform: 'node',
             bundle: true,
             outfile: executable,
@@ -31,6 +31,17 @@ describe("Compile", () => {
 
         const existsCSSFile = await access(path.join(tmpDir, 'test.css'), fs.constants.F_OK).then(() => true).catch(() => false);
         expect(existsCSSFile).toBe(true);
+    });
+
+    it("should run as an executable thanks to the shebang", async () => {
+        // npm installs the bin as an executable file that is run directly, not through `node`
+        fs.chmodSync(executable, 0o755);
+
+        const result = spawnSync(executable, [], {cwd: tmpDir});
+
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(0);
+        expect(fs.existsSync(path.join(tmpDir, 'test.css'))).toBe(true);
     });
 
     it("should exit with code 1 when a file fails to compile", async () => {

@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "description": "A compiler for scss and sass files to css",
   "main": "dist/index.js",
-  "types": "index.d.ts",
+  "types": "dist/index.d.ts",
   "type": "commonjs",
   "bin": {
-    "sass-compiler": "dist/index.js"
+    "sass-compiler": "dist/cli.js"
   },
   "scripts": {
     "build": "rm -rf dist && tsc --build && rm -rf dist/tsconfig.tsbuildinfo",
@@ -31,9 +31,7 @@
     "css"
   ],
   "files": [
-    "dist",
-    "index.d.ts",
-    "index.js"
+    "dist"
   ],
   "engines": {
     "node": ">=20.0"

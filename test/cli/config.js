@@ -1,7 +1,7 @@
 module.exports = {
     entries: [
         {
-            baseDir: 'test/index/scss',
+            baseDir: 'test/cli/scss',
             filenames: /^[A-Z].+\.(scss|sass)$/,
         },
     ]

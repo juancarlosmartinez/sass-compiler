@@ -1,9 +1,14 @@
-import { log } from '../../src/util/log';
+import {log} from '../../src/util/log';
 
 describe('Util Log tests', () => {
-    it('trow error on log not initialized', () => {
-        expect(() => {
-            log('test');
-        }).toThrow('Log not initialized');
+    it('should not log nor throw when the log is not initialized', () => {
+        const consoleLog = jest.spyOn(console, 'log').mockImplementation(() => {});
+
+        try {
+            expect(() => log('test')).not.toThrow();
+            expect(consoleLog).not.toHaveBeenCalled();
+        } finally {
+            consoleLog.mockRestore();
+        }
     });
 });

@@ -105,6 +105,21 @@ export const normalizeEntry = (entry: UserCompileEntry, globalOutput?: OutputOpt
     return normalized;
 }
 
+/**
+ * Normalize a user configuration, in any of the accepted formats, into a complete SassCompilerConfig.
+ * A configuration without entries compiles the current directory, like having no configuration file.
+ * @param userConfig The configuration as written by the user
+ */
+export const normalizeConfig = (userConfig: UserSassCompilerConfig): SassCompilerConfig => {
+    if (!userConfig.entries || userConfig.entries.length === 0) {
+        return DEFAULT_CONFIG;
+    }
+
+    return {
+        entries: userConfig.entries.map(entry => normalizeEntry(entry, userConfig.output)),
+    };
+}
+
 export const loader = async (options: CompilerOptions): Promise<SassCompilerConfig> => {
     log(`Loading configuration file: ${options.config || CONFIG_FILE_NAME}`);
 
@@ -125,13 +140,7 @@ export const loader = async (options: CompilerOptions): Promise<SassCompilerConf
 
         log(`Configuration file found, using user configuration: ${JSON.stringify(userConfig)}`);
 
-        if (!userConfig.entries || userConfig.entries.length === 0) {
-            config = DEFAULT_CONFIG;
-        } else {
-            config = {
-                entries: userConfig.entries.map(entry => normalizeEntry(entry, userConfig.output)),
-            };
-        }
+        config = normalizeConfig(userConfig);
 
         log(`Configuration file loaded: ${JSON.stringify(config)}`);
     }

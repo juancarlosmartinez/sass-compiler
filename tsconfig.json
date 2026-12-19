@@ -7,7 +7,7 @@
   ],
   "compilerOptions": {
     "outDir": "./dist",
-    "declaration": false,
+    "declaration": true,
     "declarationMap": false,
     "target": "ES6",
     "module": "CommonJS",
