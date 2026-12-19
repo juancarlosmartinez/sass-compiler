@@ -1,4 +1,6 @@
+import path from "node:path";
 import {loader} from "../../src/config/config";
+import {CompileError} from "../../src/compile/compile-error";
 import {Log} from "../../src/util/log";
 
 describe("Tests for compiler configuration", () => {
@@ -118,11 +120,28 @@ describe("Tests for compiler configuration", () => {
     });
 
     it('should fail to load the user configuration with invalid entry', async () => {
-        await loader({
+        const promise = loader({
             config: 'test/config/test-config-4.js'
-        }).catch(err => {
-            expect(err).toBeInstanceOf(Error);
-            expect(err.message).toBe(`Configuration file not found: test/config/test-config-4.js`);
         });
+
+        await expect(promise).rejects.toBeInstanceOf(CompileError);
+        await expect(promise).rejects.toThrow('Configuration file not found: test/config/test-config-4.js');
+    });
+
+    it('should load the user configuration from an absolute path', async () => {
+        const config = await loader({
+            config: path.resolve('test/config/test-config-3.js')
+        });
+
+        expect(config.entries.length).toBe(4);
+        expect(config.entries[0].baseDir).toBe('test/fixtures');
+    });
+
+    it('should fail to load a missing configuration from an absolute path', async () => {
+        const missing = path.resolve('test/config/test-config-4.js');
+
+        await expect(loader({
+            config: missing
+        })).rejects.toThrow(`Configuration file not found: ${missing}`);
     });
 });

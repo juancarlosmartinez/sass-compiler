@@ -2,6 +2,7 @@ import path from "node:path";
 import {exists} from "../util/fs";
 import {CompilerOptions} from "../options/options";
 import {log} from "../util/log";
+import {CompileError} from "../compile/compile-error";
 
 const CONFIG_FILE_NAME = 'sass-compiler.config.js';
 
@@ -123,11 +124,13 @@ export const normalizeConfig = (userConfig: UserSassCompilerConfig): SassCompile
 export const loader = async (options: CompilerOptions): Promise<SassCompilerConfig> => {
     log(`Loading configuration file: ${options.config || CONFIG_FILE_NAME}`);
 
-    if (options.config && !await exists(options.config)) {
-        return Promise.reject(new Error(`Configuration file not found: ${options.config}`));
+    // Relative paths are relative to the working directory; absolute paths are kept as they are
+    const configPath = path.resolve(process.cwd(), options.config || CONFIG_FILE_NAME);
+
+    if (options.config && !await exists(configPath)) {
+        return Promise.reject(new CompileError(`Configuration file not found: ${options.config}`));
     }
 
-    const configPath =  path.join(process.cwd(), options.config || CONFIG_FILE_NAME);
     log(`Using configuration file: ${configPath}`);
 
     let config: SassCompilerConfig;
