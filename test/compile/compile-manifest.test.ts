@@ -120,6 +120,38 @@ describe('Compiler', () => {
         }
     });
 
+    it('should not keep entries of removed files when nothing is compiled', async () => {
+        const config = {
+            entries: [{
+                baseDir: 'test/compile/scss',
+                outputConfig: {
+                    directory: 'test/compile/css/v1',
+                    filename: '[name].css',
+                    manifest: {
+                        path: 'test/compile'
+                    }
+                },
+                filenames: /\.scss$/
+            }],
+        };
+
+        // Only nested files: the whole output lives in a subdirectory
+        await unlink('test/compile/scss/test.scss');
+        await Compiler.build().compile(config);
+
+        expect(JSON.parse(await readFile('test/compile/manifest.json', 'utf-8'))).toEqual({
+            'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.css',
+            'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.css',
+        });
+
+        // Removing the source directory removes its output directory, and nothing is compiled in this run
+        await rm('test/compile/scss/2nd', {recursive: true, force: true});
+        await Compiler.build().compile(config);
+
+        expect(await exists('test/compile/css/v1/2nd')).toBe(false);
+        expect(JSON.parse(await readFile('test/compile/manifest.json', 'utf-8'))).toEqual({});
+    });
+
     it('should share the manifest between entries that use the same file', async () => {
         await mkdir('test/compile/scss-other', {
             recursive: true

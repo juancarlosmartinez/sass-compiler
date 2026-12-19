@@ -133,6 +133,10 @@ export class EntryCompiler {
             return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
         });
 
+        // The manifest is rebuilt on every run: save it even if nothing was compiled, so that it does not keep entries
+        // whose files have just been removed
+        await this.manifest?.save();
+
         // In watch mode the errors have been reported and the watcher keeps running, waiting for a fix
         if (failed > 0 && !this.options?.watch) {
             return Promise.reject(new CompileError(`${failed} file(s) failed to compile in ${this.baseDir}`));
@@ -350,9 +354,10 @@ export class EntryCompiler {
                                 });
 
                                 if (this.manifest) {
-                                    const key = path.relative(process.cwd(), fullPath);
+                                    // Same key as processFile: the source path without extension, not the output path.
+                                    // The manifest is saved once the whole output directory has been processed.
+                                    const key = path.relative(process.cwd(), path.join(inputDir, generatedBaseName));
                                     this.manifest.delete(key);
-                                    await this.manifest.save();
                                     log(`Removed from manifest: ${key}`);
                                 }
                             }
