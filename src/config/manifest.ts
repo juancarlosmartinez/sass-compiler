@@ -1,6 +1,6 @@
 import {ManifestConfig} from "./config";
-import {writeFile} from "../util/fs";
 import fs from "node:fs/promises";
+import path from "node:path";
 
 export class Manifest {
     /* STATIC */
@@ -11,8 +11,12 @@ export class Manifest {
     /* INSTANCE */
     private readonly path: string;
     private readonly mapping: Record<string, string>;
+    /** The last save requested; never rejects, since write() reports its own errors */
+    private lastSave: Promise<void> = Promise.resolve();
+    /** A save that has been requested but has not started writing yet */
+    private queuedSave: Promise<void> | null = null;
     private constructor(private readonly _basedir: string, private readonly _name: string = 'manifest.json') {
-        this.path = `${this._basedir}${this._basedir.endsWith('/') ? '' : '/'}${this._name}`;
+        this.path = path.join(this._basedir, this._name);
         this.mapping = {};
     }
 
@@ -43,36 +47,43 @@ export class Manifest {
 
     /**
      * Save the manifest to the file system.
+     *
+     * Saves are serialized: a save requested while another one is waiting to start joins it, since that one will
+     * write the latest mapping anyway. Each write goes to a temporary file that is then renamed over the manifest, so
+     * it is never seen half-written, and no lock file is needed (a lock left behind by a killed process used to block
+     * every later save).
      */
-    public async save(): Promise<void> {
-        const lockFile = `${this.path}.lock`;
-        let lockAcquired = false;
-
-        try {
-            // Tray to acquire a lock
-            await fs.writeFile(lockFile, process.pid.toString(), { flag: 'wx' });
-            lockAcquired = true;
-
-            const keys = Object.keys(this.mapping);
-            // Sort the keys to ensure consistent order
-            keys.sort();
-            const sortedMapping: Record<string, string> = {};
-            for (const key of keys) {
-                sortedMapping[key] = this.mapping[key];
-            }
-            await writeFile(this.path, JSON.stringify(sortedMapping, null, 2));
-        } catch (error: unknown) {
-            if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' && error.code === 'EEXIST') {
-                // Lock file already exists, another process is writing the manifest
-                await new Promise(resolve => setTimeout(resolve, 100));
-                return this.save(); // Retry saving after waiting
-            }
-            console.error(`Error saving manifest to ${this.path}:`, error);
-        } finally {
-            if (lockAcquired) {
-                await fs.unlink(lockFile).catch(() => {});
-            }
+    public save(): Promise<void> {
+        if (this.queuedSave) {
+            return this.queuedSave;
         }
+
+        const save = this.lastSave.then(() => {
+            // From now on, later changes need a new write
+            this.queuedSave = null;
+            return this.write();
+        });
+
+        this.queuedSave = save;
+        this.lastSave = save;
+        return save;
     }
 
+    private async write(): Promise<void> {
+        // Sort the keys to ensure consistent order
+        const sortedMapping: Record<string, string> = {};
+        for (const key of Object.keys(this.mapping).sort()) {
+            sortedMapping[key] = this.mapping[key];
+        }
+
+        const tmpFile = `${this.path}.${process.pid}.tmp`;
+        try {
+            await fs.mkdir(path.dirname(this.path), {recursive: true});
+            await fs.writeFile(tmpFile, JSON.stringify(sortedMapping, null, 2));
+            await fs.rename(tmpFile, this.path);
+        } catch (error: unknown) {
+            await fs.rm(tmpFile, {force: true}).catch(() => {});
+            console.error(`Error saving manifest to ${this.path}:`, error);
+        }
+    }
 }
