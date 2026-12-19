@@ -2,6 +2,7 @@ import {Compiler} from "../../src/compile/compile";
 import {exists} from "../../src/util/fs";
 import {unlink, rm, writeFile, mkdir, readFile} from "node:fs/promises";
 import {Log} from "../../src/util/log";
+import {CompileError} from "../../src/compile/compile-error";
 
 const scssContent = `
     body {
@@ -344,6 +345,83 @@ describe('Compiler', () => {
             // Stop the watcher even if an assertion fails, so Jest can exit
             await compiler.stop();
         }
+    });
+
+    describe('errors', () => {
+        const entry = (baseDir: string, directory: string) => ({
+            baseDir,
+            outputConfig: {
+                directory,
+                filename: '[name].css'
+            },
+            filenames: /\.scss$/
+        });
+
+        it('should reject when a file fails to compile, after compiling the rest', async () => {
+            await writeFile('test/compile/scss/broken.scss', 'body { color: red');
+
+            const promise = Compiler.build().compile({
+                entries: [entry('test/compile/scss', 'test/compile/css/v1')]
+            });
+
+            await expect(promise).rejects.toBeInstanceOf(CompileError);
+            await expect(promise).rejects.toThrow('1 file(s) failed to compile in test/compile/scss');
+            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+            expect(await exists('test/compile/css/v1/broken.css')).toBe(false);
+        });
+
+        it('should reject when the base directory does not exist', async () => {
+            const promise = Compiler.build().compile({
+                entries: [entry('test/compile/does-not-exist', 'test/compile/css/v1')]
+            });
+
+            await expect(promise).rejects.toBeInstanceOf(CompileError);
+            await expect(promise).rejects.toThrow(/^Base directory not found: .*test\/compile\/does-not-exist$/);
+        });
+
+        it('should reject when the base directory is a file', async () => {
+            const promise = Compiler.build().compile({
+                entries: [entry('test/compile/scss/test.scss', 'test/compile/css/v1')]
+            });
+
+            await expect(promise).rejects.toThrow(/^Base directory not found: /);
+        });
+
+        it('should compile the other entries when one fails and report it', async () => {
+            const promise = Compiler.build().compile({
+                entries: [
+                    entry('test/compile/does-not-exist', 'test/compile/css/v1'),
+                    entry('test/compile/scss', 'test/compile/css/v2'),
+                ]
+            });
+
+            await expect(promise).rejects.toThrow(/^Base directory not found: /);
+            expect(await exists('test/compile/css/v2/test.css')).toBe(true);
+        });
+
+        it('should keep watching when a file fails to compile in watch mode', async () => {
+            await writeFile('test/compile/scss/broken.scss', 'body { color: red');
+
+            const compiler = Compiler.build({
+                watch: true
+            });
+
+            try {
+                await expect(compiler.compile({
+                    entries: [entry('test/compile/scss', 'test/compile/css/v1')]
+                })).resolves.toBeUndefined();
+
+                // Let the watcher finish its initial scan before fixing the file
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                await writeFile('test/compile/scss/broken.scss', 'body { color: red; }');
+                await new Promise(resolve => setTimeout(resolve, 1000));
+
+                expect(await exists('test/compile/css/v1/broken.css')).toBe(true);
+            } finally {
+                // Stop the watcher even if an assertion fails, so Jest can exit
+                await compiler.stop();
+            }
+        });
     });
 
     it('should keep css files generated with a prefixed output filename', async () => {

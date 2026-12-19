@@ -2,6 +2,7 @@ import {CompilerOptions} from "../options/options";
 import {CompileEntry, SassCompilerConfig} from "../config/config";
 import {EntryCompiler} from "./entry-compiler";
 import {Manifest} from "../config/manifest";
+import {CompileError} from "./compile-error";
 import path from "node:path";
 
 export class Compiler {
@@ -54,9 +55,22 @@ export class Compiler {
      * @param config The configuration to use
      */
     public async compile(config: SassCompilerConfig): Promise<void> {
-        await Promise.all(config.entries.map(async entry => await this.processEntry(entry).catch(async (err) => {
-            console.error(`Error processing entry:`, err);
-        })));
+        // Process every entry even if some fail, then report all the failures together
+        const errors = await Promise.all(config.entries.map(entry => this.processEntry(entry).then(
+            () => null,
+            (err: unknown) => err,
+        )));
+
+        const failures = errors.filter(err => err !== null);
+        if (failures.length > 0) {
+            const messages = failures.map(err => {
+                if (err instanceof CompileError) {
+                    return err.message;
+                }
+                return err instanceof Error ? err.stack ?? err.message : String(err);
+            });
+            throw new CompileError(messages.join('\n'));
+        }
     }
 
     /**

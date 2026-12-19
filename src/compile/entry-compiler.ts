@@ -12,6 +12,7 @@ import {CompilerOptions} from "../options/options";
 import {Manifest} from "../config/manifest";
 import {ChangeQueue} from "./event/change-queue";
 import {ChangeEvent} from "./event/change-event";
+import {CompileError} from "./compile-error";
 
 const SASS_EXTENSIONS = ['.scss', '.sass'];
 const NAME_PLACEHOLDER = '[name]';
@@ -95,8 +96,8 @@ export class EntryCompiler {
         const baseDir = path.join(process.cwd(), this.baseDir);
         const outputDir = path.join(process.cwd(), this.outputDir);
 
-        if (!await exists(baseDir) && !await isDir(baseDir)) {
-            return Promise.reject(new Error(`Base directory ${baseDir} not found`));
+        if (!await exists(baseDir) || !await isDir(baseDir)) {
+            return Promise.reject(new CompileError(`Base directory not found: ${baseDir}`));
         }
         if (!await exists(outputDir)) {
             let tries = 0;
@@ -115,17 +116,22 @@ export class EntryCompiler {
             }
 
             if (!created) {
-                return Promise.reject(new Error(`Error creating directory ${outputDir}: ${mkDirError}`));
+                return Promise.reject(new CompileError(`Error creating directory ${outputDir}: ${mkDirError}`));
             }
 
             log(`Created directory ${outputDir}`);
         }
 
         // Initial processor
-        await this.processDirs(baseDir, outputDir).catch(err => {
+        const failed = await this.processDirs(baseDir, outputDir).catch(err => {
             console.error(err);
             return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
         });
+
+        // In watch mode the errors have been reported and the watcher keeps running, waiting for a fix
+        if (failed > 0 && !this.options?.watch) {
+            return Promise.reject(new CompileError(`${failed} file(s) failed to compile in ${this.baseDir}`));
+        }
 
         // Watcher
         if (this.options?.watch) {
@@ -140,7 +146,8 @@ export class EntryCompiler {
 
             const recompile = async (): Promise<void> => {
                 try {
-                    return await this.processDir(baseDir, outputDir);
+                    // Compilation errors have already been reported by processFile
+                    await this.processDir(baseDir, outputDir);
                 } catch (err) {
                     console.error(err);
                     return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
@@ -267,9 +274,10 @@ export class EntryCompiler {
      * @param outputDir The output directory
      * @private
      */
-    private async processDirs(inputDir: string, outputDir: string): Promise<void> {
-        await this.processDir(inputDir, outputDir);
+    private async processDirs(inputDir: string, outputDir: string): Promise<number> {
+        const failed = await this.processDir(inputDir, outputDir);
         await this.processOutputDir(inputDir, outputDir);
+        return failed;
     }
 
     /**
@@ -278,16 +286,16 @@ export class EntryCompiler {
      * @param outputDir The output directory
      * @private
      */
-    private async processDir(dir: string, outputDir: string): Promise<void> {
+    private async processDir(dir: string, outputDir: string): Promise<number> {
         const files = await readdir(dir);
-        await Promise.all(files.map(async (file) => {
+        const failures = await Promise.all(files.map(async (file): Promise<number> => {
             const fullPath = path.join(dir, file);
             if (await isDir(fullPath)) {
-                await this.processDir(fullPath, path.join(outputDir, file));
-            } else {
-                await this.processFile(fullPath, outputDir);
+                return this.processDir(fullPath, path.join(outputDir, file));
             }
+            return await this.processFile(fullPath, outputDir) ? 0 : 1;
         }));
+        return failures.reduce((total, failed) => total + failed, 0);
     }
 
     /**
@@ -366,7 +374,7 @@ export class EntryCompiler {
      * @param outputDir The output directory
      * @private
      */
-    private async processFile(file: string, outputDir: string): Promise<void> {
+    private async processFile(file: string, outputDir: string): Promise<boolean> {
         if (this.matchFile(path.basename(file))) {
             try {
                 const {css} = sass.compile(file, {
@@ -387,9 +395,12 @@ export class EntryCompiler {
                 }
                 log(`Output written to: ${outFile}`);
             } catch (e) {
-                console.error(e);
+                // Sass error messages already include the location and a snippet of the source
+                console.error(`Error compiling ${path.relative(process.cwd(), file)}:\n${e instanceof Error ? e.message : e}`);
+                return false;
             }
         }
+        return true;
     }
 
     /**

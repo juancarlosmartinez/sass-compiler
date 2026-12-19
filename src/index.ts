@@ -1,5 +1,6 @@
 import {loader} from "./config/config";
 import {Compiler} from "./compile/compile";
+import {CompileError} from "./compile/compile-error";
 import {Options} from "./options/options";
 import {Log} from "./util/log";
 
@@ -18,6 +19,7 @@ const main = async (): Promise<void> => {
 
 main().then(() => {
 }).catch((err) => {
-    console.error(err);
+    // Expected failures only need their message; anything else is a bug, so keep the stack trace
+    console.error(err instanceof CompileError ? `Error: ${err.message}` : err);
     process.exit(1);
 });

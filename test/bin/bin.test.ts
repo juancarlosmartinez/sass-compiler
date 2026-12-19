@@ -33,6 +33,17 @@ describe("Compile", () => {
         expect(existsCSSFile).toBe(true);
     });
 
+    it("should exit with code 1 when a file fails to compile", async () => {
+        fs.writeFileSync(path.join(tmpDir, 'broken.scss'), 'body { color: red');
+
+        const code = await run();
+        expect(code).toBe(1);
+
+        // The valid files are compiled anyway
+        expect(fs.existsSync(path.join(tmpDir, 'test.css'))).toBe(true);
+        expect(fs.existsSync(path.join(tmpDir, 'broken.css'))).toBe(false);
+    });
+
     it("should delete css file - watch", async () => {
         const child = await run({
             watch: true
