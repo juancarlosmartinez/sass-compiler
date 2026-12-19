@@ -1,6 +1,6 @@
 import {Compiler} from "../../src/compile/compile";
 import {exists} from "../../src/util/fs";
-import {unlink, rm, writeFile, mkdir} from "node:fs/promises";
+import {unlink, rm, writeFile, mkdir, readFile} from "node:fs/promises";
 import {Log} from "../../src/util/log";
 
 const scssContent = `
@@ -269,6 +269,42 @@ describe('Compiler', () => {
         expect(await exists('test/compile/css/v1/src/test.css')).toBe(false);
         expect(await exists('test/compile/css/v1/src')).toBe(false);
         expect(await exists('test/compile/scss/src/test.scss')).toBe(false);
+    });
+
+    it('should recompile on partial change', async () => {
+        await writeFile('test/compile/scss/_vars.scss', '$color: #000000;');
+        await writeFile('test/compile/scss/main.scss', '@use "vars";\n.a { color: vars.$color; }');
+
+        const compiler = Compiler.build({
+            watch: true
+        });
+
+        await compiler.compile({
+            entries: [{
+                baseDir: 'test/compile/scss',
+                outputConfig: {
+                    directory: 'test/compile/css/v1',
+                    filename: '[name].css'
+                },
+                filenames: /^[a-zA-Z].+\.(scss|sass)$/
+            }]
+        });
+
+        try {
+            expect(await readFile('test/compile/css/v1/main.css', 'utf-8')).toContain('#000000');
+            expect(await exists('test/compile/css/v1/_vars.css')).toBe(false);
+
+            // Let the watcher finish its initial scan before changing the partial
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await writeFile('test/compile/scss/_vars.scss', '$color: #ffffff;');
+            await new Promise(resolve => setTimeout(resolve, 1000));
+
+            expect(await readFile('test/compile/css/v1/main.css', 'utf-8')).toContain('#ffffff');
+            expect(await exists('test/compile/css/v1/_vars.css')).toBe(false);
+        } finally {
+            // Stop the watcher even if an assertion fails, so Jest can exit
+            await compiler.stop();
+        }
     });
 
     it('should generate css files with custom output filename', async () => {

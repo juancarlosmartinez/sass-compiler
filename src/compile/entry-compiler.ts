@@ -13,6 +13,8 @@ import {Manifest} from "../config/manifest";
 import {ChangeQueue} from "./event/change-queue";
 import {ChangeEvent} from "./event/change-event";
 
+const SASS_EXTENSIONS = ['.scss', '.sass'];
+
 type BuildOptions = {
     options?: CompilerOptions;
     manifest?: Manifest;
@@ -73,6 +75,17 @@ export class EntryCompiler {
         return this.filenames.test(file);
     }
 
+    /**
+     * Whether a change to this file must trigger a recompilation in watch mode: the compiled files themselves and
+     * any other Sass file, such as partials (`_variables.scss`), that the compiled files may import.
+     * Plain `.css` files are not watched, because the output directory may be the base directory.
+     * @param file The file name
+     * @private
+     */
+    private isWatchedFile(file: string): boolean {
+        return this.matchFile(file) || SASS_EXTENSIONS.includes(path.extname(file).toLowerCase());
+    }
+
     public async compile(): Promise<void> {
         const baseDir = path.join(process.cwd(), this.baseDir);
         const outputDir = path.join(process.cwd(), this.outputDir);
@@ -114,27 +127,35 @@ export class EntryCompiler {
             log(`Watching directory ${baseDir}...`);
 
             this._watcher = watch(baseDir, {
-                ignored: (file, _stats) => !!_stats && _stats.isFile() && !this.matchFile(path.basename(file)),
+                ignored: (file, _stats) => !!_stats && _stats.isFile() && !this.isWatchedFile(path.basename(file)),
                 persistent: true,
                 interval: 100,
                 depth: 10,
             });
+
+            const recompile = async (): Promise<void> => {
+                try {
+                    return await this.processDir(baseDir, outputDir);
+                } catch (err) {
+                    console.error(err);
+                    return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
+                }
+            };
 
             this._watcher.on('all', async (event, watchPath) => {
                 log(`File ${watchPath} has been ${event}`);
                 switch (event) {
                     case 'add':
                     case 'change':
-                        this.changeQueue?.push(new ChangeEvent(event, async () => {
-                            try {
-                                return await this.processDir(baseDir, outputDir);
-                            } catch (err) {
-                                console.error(err);
-                                return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
-                            }
-                        }))
+                        this.changeQueue?.push(new ChangeEvent(event, recompile));
                         break;
                     case 'unlink':
+                        if (!this.matchFile(path.basename(watchPath))) {
+                            // A partial has no output of its own: recompile so the files that import it are updated
+                            // (or report that they no longer compile).
+                            this.changeQueue?.push(new ChangeEvent('change', recompile));
+                            break;
+                        }
                         this.changeQueue?.push(new ChangeEvent('unlink', async () => {
                             try {
                                 return await this.doUnlink(watchPath, baseDir, outputDir);
