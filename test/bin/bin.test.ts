@@ -50,6 +50,27 @@ describe("Compile", () => {
         assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), true);
     });
 
+    it("should show the help and the version without compiling", () => {
+        const help = spawnSync('node', [executable, '--help'], {cwd: tmpDir, encoding: 'utf-8'});
+        assert.equal(help.status, 0);
+        assert.match(help.stdout, /^Usage: sass-compiler \[options\]/);
+        assert.match(help.stdout, /--config <path>/);
+
+        const version = spawnSync('node', [executable, '-v'], {cwd: tmpDir, encoding: 'utf-8'});
+        assert.equal(version.status, 0);
+        assert.equal(version.stdout.trim(), JSON.parse(fs.readFileSync('package.json', 'utf-8')).version);
+
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), false);
+    });
+
+    it("should exit with code 1 on an unknown option, without compiling", () => {
+        const result = spawnSync('node', [executable, '--wacth'], {cwd: tmpDir, encoding: 'utf-8'});
+
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /^Error: Unknown option '--wacth'/);
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), false);
+    });
+
     it("should exit with code 1 when a file fails to compile", async () => {
         fs.writeFileSync(path.join(tmpDir, 'broken.scss'), 'body { color: red');
 

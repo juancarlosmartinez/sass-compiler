@@ -129,12 +129,14 @@ sass-compiler --watch
 
 ## Options
 - `--watch`: Watch the files for changes and recompile them on the fly.
-- `--config`: Specify the path to the configuration file. By default, it will look for a `sass-compiler.config.js` file in the root of your project.
+- `--config <path>`: Specify the path to the configuration file (`--config path` or `--config=path`). By default, it will look for a `sass-compiler.config.js` file in the root of your project.
 - `--verbose`: Show more information about the compilation process.
 - `--version` or `-v`: Show the version of the package.
 - `--help` or `-h`: Show the help message.
 
-The command exits with code `1` if a file fails to compile or an entry is invalid (except in `--watch` mode, which reports the errors and keeps watching).
+`--watch` and `--verbose` can be turned off with `--no-watch` and `--no-verbose`. An unknown option, an argument without an option or an option without its value is an error, so that a typo does not go unnoticed.
+
+The command exits with code `1` if the arguments are not valid, a file fails to compile or an entry is invalid (except in `--watch` mode, which reports the errors and keeps watching).
 
 ## Programmatic usage
 The package can also be used from your own scripts. `compile` takes the same configuration as `sass-compiler.config.js` and resolves once the files are compiled. TypeScript types are included.

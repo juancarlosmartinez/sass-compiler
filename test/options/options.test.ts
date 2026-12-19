@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {Options, readOwnVersion} from "../../src/options/options";
+import {Options, readOwnVersion, UsageError} from "../../src/options/options";
 
 // The tests run from the repository root (the compiled tests live in build/, so __dirname cannot be used)
 const ownVersion = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8')).version;
@@ -43,6 +43,46 @@ describe("Tests for compiler options", () => {
         assert.equal(options.config, 'config.json');
 
         process.argv = originalArgv;
+    });
+
+    describe('command line arguments', () => {
+        it('should accept the value of --config after a space', () => {
+            assert.equal(Options.build(['--config', 'config.js']).config, 'config.js');
+        });
+
+        it('should recognize --help, --version and their short forms', () => {
+            assert.equal(Options.build(['--help']).help, true);
+            assert.equal(Options.build(['-h']).help, true);
+            assert.equal(Options.build(['--version']).version, true);
+            assert.equal(Options.build(['-v']).version, true);
+
+            const options = Options.build([]);
+            assert.equal(options.help, false);
+            assert.equal(options.version, false);
+        });
+
+        it('should accept the negated boolean options', () => {
+            const options = Options.build(['--watch', '--no-watch', '--no-verbose']);
+
+            assert.equal(options.watch, false);
+            assert.equal(options.verbose, false);
+        });
+
+        for (const [args, message] of [
+            [['--wacth'], /Unknown option '--wacth'/],
+            [['styles.scss'], /Unexpected argument 'styles.scss'/],
+            [['--config'], /Option '--config <value>' argument missing/],
+            [['--watch=false'], /Option '--watch' does not take an argument/],
+        ] as const) {
+            it(`should reject ${args.join(' ')} pointing to the help`, () => {
+                assert.throws(() => Options.build([...args]), (err: unknown) => {
+                    assert.ok(err instanceof UsageError);
+                    assert.match(err.message, message);
+                    assert.match(err.message, /Run 'sass-compiler --help'/);
+                    return true;
+                });
+            });
+        }
     });
 
     describe('without the package.json of the library in the working directory', () => {

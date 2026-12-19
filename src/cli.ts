@@ -2,11 +2,20 @@
 import {loader} from "./config/config";
 import {Compiler} from "./compile/compile";
 import {CompileError} from "./compile/compile-error";
-import {Options} from "./options/options";
+import {HELP, Options, readOwnVersion, UsageError} from "./options/options";
 import {Log} from "./util/log";
 
 const main = async (): Promise<void> => {
     const options = Options.build();
+
+    if (options.help) {
+        console.log(HELP);
+        return;
+    }
+    if (options.version) {
+        console.log(readOwnVersion());
+        return;
+    }
 
     Log.init(options);
 
@@ -21,6 +30,7 @@ const main = async (): Promise<void> => {
 main().then(() => {
 }).catch((err) => {
     // Expected failures only need their message; anything else is a bug, so keep the stack trace
-    console.error(err instanceof CompileError ? `Error: ${err.message}` : err);
+    const expected = err instanceof CompileError || err instanceof UsageError;
+    console.error(expected ? `Error: ${err.message}` : err);
     process.exit(1);
 });

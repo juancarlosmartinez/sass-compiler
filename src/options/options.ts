@@ -1,7 +1,6 @@
-import yargs from "yargs";
-import {hideBin} from "yargs/helpers";
 import fs from "node:fs";
 import path from "node:path";
+import {parseArgs} from "node:util";
 
 const PACKAGE_NAME = 'node-sass-compiler';
 const UNKNOWN_VERSION = 'unknown';
@@ -35,48 +34,71 @@ export const readOwnVersion = (startDir: string = __dirname): string => {
     }
 }
 
+export const HELP = `Usage: sass-compiler [options]
+
+Options:
+  --config <path>  Path to the configuration file (default: sass-compiler.config.js)
+  --watch          Watch for file changes and recompile
+  --verbose        Show more information
+  -v, --version    Show the version number
+  -h, --help       Show this help`;
+
+/**
+ * The command line arguments are not valid. Its message says what is wrong.
+ */
+export class UsageError extends Error {
+    public constructor(message: string) {
+        super(message);
+        this.name = 'UsageError';
+    }
+}
+
 export interface CompilerOptions {
     config?: string;
     watch?: boolean;
     verbose?: boolean;
 }
 
+interface CommandLineOptions extends CompilerOptions {
+    help?: boolean;
+    version?: boolean;
+}
+
 export class Options implements CompilerOptions {
     /* STATIC */
-    public static build(): CompilerOptions {
-        const userInputOptions = yargs(hideBin(process.argv))
-            .usage('Usage: $0 [options]')
-            .help('h')
-            .version(readOwnVersion())
-            .alias('help', 'h')
-            .alias('version', 'v')
-            .options({
-                'config': {
-                    describe: 'Path to the configuration file',
-                    type: 'string',
+    /**
+     * Parse the command line arguments.
+     * @param args The arguments, without the node executable and the script
+     * @throws UsageError If an option is unknown, a value is missing or there are positional arguments
+     */
+    public static build(args: string[] = process.argv.slice(2)): Options {
+        try {
+            const {values} = parseArgs({
+                args,
+                options: {
+                    config: {type: 'string'},
+                    watch: {type: 'boolean'},
+                    verbose: {type: 'boolean'},
+                    help: {type: 'boolean', short: 'h'},
+                    version: {type: 'boolean', short: 'v'},
                 },
-                'watch': {
-                    describe: 'Watch for file changes',
-                    type: 'boolean',
-                },
-                'verbose': {
-                    describe: 'Show more information',
-                    type: 'boolean',
-                }
-            })
-        ;
+                // Fail on typos instead of ignoring them
+                strict: true,
+                allowPositionals: false,
+                // --no-watch, --no-verbose
+                allowNegative: true,
+            });
 
-        const args = userInputOptions.parseSync();
-
-        return new Options({
-            config: args.config,
-            watch: args.watch,
-            verbose: args.verbose,
-        });
+            return new Options(values);
+        } catch (err) {
+            // parseArgs explains what is wrong (unknown option, missing value...)
+            const message = err instanceof Error ? err.message : String(err);
+            throw new UsageError(`${message}\nRun 'sass-compiler --help' to see the available options.`);
+        }
     }
 
     /* INSTANCE */
-    private constructor(private readonly _data: CompilerOptions = {}) {
+    private constructor(private readonly _data: CommandLineOptions = {}) {
     }
 
     public get config(): string|undefined {
@@ -89,5 +111,13 @@ export class Options implements CompilerOptions {
 
     public get verbose(): boolean {
         return this._data.verbose ?? false;
+    }
+
+    public get help(): boolean {
+        return this._data.help ?? false;
+    }
+
+    public get version(): boolean {
+        return this._data.version ?? false;
     }
 }
