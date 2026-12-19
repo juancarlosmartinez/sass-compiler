@@ -87,7 +87,7 @@ module.exports = {
                     filename: 'manifest.json',
                 },
             },
-            filenames: /^[a-zA-Z].+\.(scss|sass)$/,
+            filenames: /^[^_.].*\.(scss|sass)$/,
             minify: true,
             sourceMap: false,
         }
@@ -105,7 +105,7 @@ module.exports = {
     - `manifest`: An optional object to generate a JSON manifest that maps each source file (without extension) to its compiled css file.
       - `path`: The directory where the manifest file is saved.
       - `filename`: The name of the manifest file. Default is `manifest.json`.
-  - `filenames`: A regex to match the names of the scss/sass files to compile. Default is `/^[a-zA-Z].+\.(scss|sass)$/`, which skips partials (files starting with `_`).
+  - `filenames`: A regex to match the names of the scss/sass files to compile. Default is `/^[^_.].*\.(scss|sass)$/`, which compiles every scss/sass file except partials (files starting with `_`) and hidden files, as Sass does.
   - `minify`: Whether to minify the compiled css. Default is `true`, or `false` with `--watch`.
   - `sourceMap`: Whether to generate a source map (`<file>.css.map`) for each compiled css file, linked from a `sourceMappingURL` comment. Default is `false`.
 

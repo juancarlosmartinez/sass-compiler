@@ -7,6 +7,8 @@ import {loader} from "../../src/config/config";
 import {CompileError} from "../../src/compile/compile-error";
 import {Log} from "../../src/util/log";
 
+const DEFAULT_FILENAMES = '^[^_.].*\\.(scss|sass)$';
+
 describe("Tests for compiler configuration", () => {
 
     beforeEach(() => {
@@ -19,7 +21,7 @@ describe("Tests for compiler configuration", () => {
         assert.equal(config.entries.length, 1);
         assert.equal(config.entries[0].baseDir, '.');
         assert.equal(config.entries[0].outputConfig.directory, '.');
-        assert.equal(config.entries[0].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the empty user configuration', async () => {
@@ -30,7 +32,7 @@ describe("Tests for compiler configuration", () => {
         assert.equal(config.entries.length, 1);
         assert.equal(config.entries[0].baseDir, '.');
         assert.equal(config.entries[0].outputConfig.directory, '.');
-        assert.equal(config.entries[0].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the user configuration with an empty entry array', async () => {
@@ -41,7 +43,7 @@ describe("Tests for compiler configuration", () => {
         assert.equal(config.entries.length, 1);
         assert.equal(config.entries[0].baseDir, '.');
         assert.equal(config.entries[0].outputConfig.directory, '.');
-        assert.equal(config.entries[0].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the user configuration with few entries', async () => {
@@ -53,11 +55,11 @@ describe("Tests for compiler configuration", () => {
 
         assert.equal(config.entries[0].baseDir, 'test/fixtures');
         assert.equal(config.entries[0].outputConfig.directory, 'test/fixtures');
-        assert.equal(config.entries[0].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
 
         assert.equal(config.entries[1].baseDir, '.');
         assert.equal(config.entries[1].outputConfig.directory, 'test/css');
-        assert.equal(config.entries[1].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[1].filenames.source, DEFAULT_FILENAMES);
 
         assert.equal(config.entries[2].baseDir, 'test/fixtures');
         assert.equal(config.entries[2].outputConfig.directory, 'test/css');
@@ -65,7 +67,7 @@ describe("Tests for compiler configuration", () => {
 
         assert.equal(config.entries[3].baseDir, '.');
         assert.equal(config.entries[3].outputConfig.directory, '.');
-        assert.equal(config.entries[3].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[3].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should load the alternative format (outputDir + output)', async () => {
@@ -82,7 +84,7 @@ describe("Tests for compiler configuration", () => {
                 path: 'test',
             },
         });
-        assert.equal(config.entries[0].filenames.source, '^[a-zA-Z].+\\.(scss|sass)$');
+        assert.equal(config.entries[0].filenames.source, DEFAULT_FILENAMES);
     });
 
     it('should apply the top-level output and give precedence to outputConfig', async () => {
@@ -150,6 +152,22 @@ describe("Tests for compiler configuration", () => {
         await assert.rejects(loader({
             config: missing
         }), {message: `Configuration file not found: ${missing}`});
+    });
+
+    describe('default filenames', () => {
+        for (const file of ['a.scss', 'main.scss', 'main.sass', '960-grid.scss', 'main.theme.scss']) {
+            it(`should compile ${file}`, async () => {
+                const {entries: [entry]} = await loader({});
+                assert.equal(entry.filenames.test(file), true);
+            });
+        }
+
+        for (const file of ['_vars.scss', '_a.sass', '.hidden.scss', 'main.css', 'main.scss.map']) {
+            it(`should skip ${file}`, async () => {
+                const {entries: [entry]} = await loader({});
+                assert.equal(entry.filenames.test(file), false);
+            });
+        }
     });
 
     describe('module formats', () => {

@@ -60,6 +60,20 @@ describe('Library API', () => {
         assert.equal(await exists('test/index/css/b/test.min.css'), true);
     });
 
+    it('should compile every file but partials with the default filenames', async () => {
+        const {compile} = await import('../../src/index.js');
+        await writeFile('test/index/scss/_colors.scss', '$main: #ff0000;');
+        await writeFile('test/index/scss/a.scss', '@use "colors";\n.a { color: colors.$main; }');
+        await writeFile('test/index/scss/960-grid.scss', '.grid { width: 960px; }');
+
+        await compile({entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css'}]});
+
+        assert.equal(await exists('test/index/css/a.css'), true);
+        assert.equal(await exists('test/index/css/960-grid.css'), true);
+        assert.equal(await exists('test/index/css/test.css'), true);
+        assert.equal(await exists('test/index/css/_colors.css'), false);
+    });
+
     it('should not log unless verbose', async (t) => {
         const {compile} = await import('../../src/index.js');
         const consoleLog = t.mock.method(console, 'log', () => {});

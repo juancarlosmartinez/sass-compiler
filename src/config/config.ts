@@ -14,7 +14,8 @@ const DEFAULT_ENTRY: CompileEntry = {
         directory: '.',
         filename: '[name].css',
     },
-    filenames: /^[a-zA-Z].+\.(scss|sass)$/
+    // Like Sass: every file except partials (`_vars.scss`) and hidden files
+    filenames: /^[^_.].*\.(scss|sass)$/
 }
 
 const DEFAULT_CONFIG: SassCompilerConfig = {
