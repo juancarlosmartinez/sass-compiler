@@ -91,7 +91,7 @@ module.exports = {
       - `filename`: The name of the manifest file. Default is `manifest.json`.
   - `filenames`: A regex to match the names of the scss/sass files to compile. Default is `/^[a-zA-Z].+\.(scss|sass)$/`, which skips partials (files starting with `_`).
   - `minify`: Whether to minify the compiled css. Default is `true`, or `false` with `--watch`.
-  - `sourceMap`: Whether to generate source maps. Default is `true`, or `false` with `--watch`.
+  - `sourceMap`: Whether to generate a source map (`<file>.css.map`) for each compiled css file, linked from a `sourceMappingURL` comment. Default is `false`.
 
 ### Alternative format
 The following format is also accepted. Inside an entry, `outputConfig` takes precedence over `outputDir` and `output`.

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 import {mkdir, readdir, rm, unlink} from "node:fs/promises";
 
 import {FSWatcher, watch} from "chokidar";
@@ -18,6 +19,13 @@ const SASS_EXTENSIONS = ['.scss', '.sass'];
 const NAME_PLACEHOLDER = '[name]';
 const HASH_PLACEHOLDER = '[hash]';
 const HASH_LENGTH = 8;
+const SOURCE_MAP_EXTENSION = '.map';
+
+/**
+ * A source map is named after its CSS file plus `.map`: get the name of that CSS file.
+ */
+const stripSourceMapExtension = (file: string): string =>
+    file.endsWith(SOURCE_MAP_EXTENSION) ? file.slice(0, -SOURCE_MAP_EXTENSION.length) : file;
 
 type BuildOptions = {
     options?: CompilerOptions;
@@ -66,11 +74,8 @@ export class EntryCompiler {
             this.minify = !options?.watch;
         }
 
-        if (entry.sourceMap !== undefined) {
-            this.sourceMap = entry.sourceMap;
-        } else {
-            this.sourceMap = !options?.watch;
-        }
+        // Opt-in: source maps expose the paths of the sources, so they are not generated unless asked for
+        this.sourceMap = entry.sourceMap ?? false;
 
         if (this.options?.watch) {
             this.changeQueue = new ChangeQueue();
@@ -315,7 +320,8 @@ export class EntryCompiler {
                 } else {
                     const extension = this.filename ? path.extname(this.filename) : '.css';
 
-                    if (file.endsWith(extension)) {
+                    // Source maps are cleaned up like the CSS files they belong to
+                    if (stripSourceMapExtension(file).endsWith(extension)) {
                         if (!await exists(inputDir)) {
                             await rm(outputDir, {
                                 force: true,
@@ -377,14 +383,31 @@ export class EntryCompiler {
     private async processFile(file: string, outputDir: string): Promise<boolean> {
         if (this.matchFile(path.basename(file))) {
             try {
-                const {css} = sass.compile(file, {
+                const result = sass.compile(file, {
                     style: this.minify ? 'compressed' : 'expanded',
                     sourceMap: this.sourceMap,
                 });
                 log(`Compiled successfully: ${file}`);
-                const outFilename = this.buildOutputFileName(file, css);
+                // The hash is computed before adding the sourceMappingURL comment, which contains the file name
+                const outFilename = this.buildOutputFileName(file, result.css);
                 const outFile = path.join(outputDir, outFilename);
-                await writeFile(outFile, css);
+                const mapFile = `${outFile}${SOURCE_MAP_EXTENSION}`;
+
+                if (result.sourceMap) {
+                    // Sass neither writes the map nor adds the comment that links it, and its sources are absolute
+                    // file: URLs, so make them relative to the map file
+                    const map = {
+                        ...result.sourceMap,
+                        file: outFilename,
+                        sources: result.sourceMap.sources.map(source => this.toMapSource(source, path.dirname(mapFile))),
+                    };
+                    await writeFile(outFile, `${result.css}\n/*# sourceMappingURL=${encodeURI(path.basename(mapFile))} */\n`);
+                    await writeFile(mapFile, JSON.stringify(map));
+                } else {
+                    await writeFile(outFile, result.css);
+                    // Remove the map left by a previous build with source maps enabled
+                    await rm(mapFile, {force: true});
+                }
 
                 if (this.manifest) {
                     const extension = path.extname(file);
@@ -401,6 +424,19 @@ export class EntryCompiler {
             }
         }
         return true;
+    }
+
+    /**
+     * Convert a source of a Sass source map (an absolute file: URL) into a path relative to the map file.
+     * @param source The source URL
+     * @param mapDir The directory of the map file
+     * @private
+     */
+    private toMapSource(source: string, mapDir: string): string {
+        if (!source.startsWith('file:')) {
+            return source;
+        }
+        return path.relative(mapDir, fileURLToPath(source)).split(path.sep).join('/');
     }
 
     /**
@@ -459,15 +495,17 @@ export class EntryCompiler {
 
     /**
      * Get the source file name (without extension) that an output file was generated from.
-     * @param file The output file name
+     * @param file The output file name: a CSS file or its source map
      * @returns The source name, or null if the file does not match the `filename` template
      * @private
      */
     private getBaseName(file: string): string | null {
+        const cssFile = stripSourceMapExtension(file);
+
         if (!this.filename) {
-            return path.basename(file, path.extname(file));
+            return path.basename(cssFile, path.extname(cssFile));
         }
 
-        return this.outputFileNamePattern?.exec(file)?.groups?.name ?? null;
+        return this.outputFileNamePattern?.exec(cssFile)?.groups?.name ?? null;
     }
 }

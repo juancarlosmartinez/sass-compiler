@@ -424,6 +424,95 @@ describe('Compiler', () => {
         });
     });
 
+    describe('source maps', () => {
+        const entry = (sourceMap: boolean | undefined, filename = '[name].css') => ({
+            baseDir: 'test/compile/scss',
+            outputConfig: {
+                directory: 'test/compile/css/v1',
+                filename
+            },
+            filenames: /\.scss$/,
+            ...(sourceMap === undefined ? {} : {sourceMap}),
+        });
+
+        it.each([false, true])('should not write a source map by default (watch: %s)', async (watch) => {
+            const compiler = Compiler.build({watch});
+
+            await compiler.compile({entries: [entry(undefined)]});
+            await compiler.stop();
+
+            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+            expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+            expect(await readFile('test/compile/css/v1/test.css', 'utf-8')).not.toContain('sourceMappingURL');
+        });
+
+        it('should write the source map and link it from the css', async () => {
+            await Compiler.build().compile({entries: [entry(true)]});
+
+            const css = await readFile('test/compile/css/v1/test.css', 'utf-8');
+            expect(css).toMatch(/\/\*# sourceMappingURL=test\.css\.map \*\/\n$/);
+
+            const map = JSON.parse(await readFile('test/compile/css/v1/test.css.map', 'utf-8'));
+            expect(map.version).toBe(3);
+            expect(map.file).toBe('test.css');
+            expect(map.sources).toEqual(['../../scss/test.scss']);
+            expect(map.mappings).not.toBe('');
+        });
+
+        it('should name the source map after a hashed css file', async () => {
+            await Compiler.build().compile({entries: [entry(true, '[name].[hash].css')]});
+
+            // Same hash as without source maps: the comment is not part of it
+            expect(await exists('test/compile/css/v1/test.704c8bb7.css')).toBe(true);
+            expect(await exists('test/compile/css/v1/test.704c8bb7.css.map')).toBe(true);
+            expect(await readFile('test/compile/css/v1/test.704c8bb7.css', 'utf-8'))
+                .toContain('/*# sourceMappingURL=test.704c8bb7.css.map */');
+        });
+
+        it('should not write a source map when disabled, and remove an old one', async () => {
+            await Compiler.build().compile({entries: [entry(true)]});
+            expect(await exists('test/compile/css/v1/test.css.map')).toBe(true);
+
+            await Compiler.build().compile({entries: [entry(false)]});
+            expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+            expect(await readFile('test/compile/css/v1/test.css', 'utf-8')).not.toContain('sourceMappingURL');
+        });
+
+        it('should remove the source map with its css when the source is deleted', async () => {
+            await Compiler.build().compile({entries: [entry(true)]});
+            expect(await exists('test/compile/css/v1/test.css.map')).toBe(true);
+
+            await unlink('test/compile/scss/test.scss');
+            await Compiler.build().compile({entries: [entry(true)]});
+
+            expect(await exists('test/compile/css/v1/test.css')).toBe(false);
+            expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+        });
+
+        it('should remove the source map with its css when the source is deleted in watch mode', async () => {
+            const compiler = Compiler.build({
+                watch: true
+            });
+
+            await compiler.compile({entries: [entry(true)]});
+
+            try {
+                expect(await exists('test/compile/css/v1/test.css.map')).toBe(true);
+
+                // Let the watcher finish its initial scan before deleting the file
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                await unlink('test/compile/scss/test.scss');
+                await new Promise(resolve => setTimeout(resolve, 1000));
+
+                expect(await exists('test/compile/css/v1/test.css')).toBe(false);
+                expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+            } finally {
+                // Stop the watcher even if an assertion fails, so Jest can exit
+                await compiler.stop();
+            }
+        });
+    });
+
     it('should keep css files generated with a prefixed output filename', async () => {
         const entries = [{
             baseDir: 'test/compile/scss',

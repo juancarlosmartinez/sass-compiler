@@ -25,6 +25,8 @@ describe('buildReverseOutputFileName', () => {
         ['[hash]-[name].css', 'deadbeef-main.css', 'main'],
         ['[name].[hash].css', 'main.theme.1234abcd.css', 'main.theme'],
         ['[name]-[name].css', 'main-main.css', 'main'],
+        ['[name].css', 'main.css.map', 'main'],
+        ['[name].[hash].css', 'main.1234abcd.css.map', 'main'],
     ])('con la plantilla %s, %s se genera a partir de %s', async (template, file, name) => {
         expect(buildEntry(template)['getBaseName'](file)).toBe(name);
     });
