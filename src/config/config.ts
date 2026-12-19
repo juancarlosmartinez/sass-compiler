@@ -1,10 +1,12 @@
 import path from "node:path";
+import {pathToFileURL} from "node:url";
 import {exists} from "../util/fs";
 import {CompilerOptions} from "../options/options";
 import {log} from "../util/log";
 import {CompileError} from "../compile/compile-error";
 
-const CONFIG_FILE_NAME = 'sass-compiler.config.js';
+// Looked up in this order in the working directory when --config is not given
+const CONFIG_FILE_NAMES = ['sass-compiler.config.js', 'sass-compiler.config.mjs', 'sass-compiler.config.cjs'];
 
 const DEFAULT_ENTRY: CompileEntry = {
     baseDir: '.',
@@ -121,32 +123,62 @@ export const normalizeConfig = (userConfig: UserSassCompilerConfig): SassCompile
     };
 }
 
+/**
+ * Get the configuration out of a loaded module: `export default` in ES modules, `module.exports` in CommonJS (which
+ * `import()` also exposes as the default export) or the named exports (`export const entries = ...`).
+ * @param module The module namespace returned by `import()`
+ */
+const resolveExport = (module: unknown): UserSassCompilerConfig => {
+    let config = module;
+    // A CommonJS file compiled from an ES module (`exports.default = ...`) nests the configuration once more
+    while (config !== null && typeof config === 'object' && !('entries' in config) && 'default' in config) {
+        config = config.default;
+    }
+    return config as UserSassCompilerConfig;
+};
+
+/**
+ * Find the configuration file: the one given in the options, relative to the working directory, or the first default
+ * one that exists.
+ * @returns The absolute path, or null if no default file exists
+ */
+const findConfigFile = async (options: CompilerOptions): Promise<string | null> => {
+    if (options.config) {
+        // Relative paths are relative to the working directory; absolute paths are kept as they are
+        const configPath = path.resolve(process.cwd(), options.config);
+        if (!await exists(configPath)) {
+            return Promise.reject(new CompileError(`Configuration file not found: ${options.config}`));
+        }
+        return configPath;
+    }
+
+    for (const fileName of CONFIG_FILE_NAMES) {
+        const configPath = path.resolve(process.cwd(), fileName);
+        if (await exists(configPath)) {
+            return configPath;
+        }
+    }
+    return null;
+};
+
 export const loader = async (options: CompilerOptions): Promise<SassCompilerConfig> => {
-    log(`Loading configuration file: ${options.config || CONFIG_FILE_NAME}`);
+    const configPath = await findConfigFile(options);
 
-    // Relative paths are relative to the working directory; absolute paths are kept as they are
-    const configPath = path.resolve(process.cwd(), options.config || CONFIG_FILE_NAME);
-
-    if (options.config && !await exists(configPath)) {
-        return Promise.reject(new CompileError(`Configuration file not found: ${options.config}`));
+    if (configPath === null) {
+        log(`Configuration file not found, using default configuration`);
+        return DEFAULT_CONFIG;
     }
 
     log(`Using configuration file: ${configPath}`);
 
-    let config: SassCompilerConfig;
+    // A native import() loads both ES modules and CommonJS. It takes a URL, so that absolute Windows paths work.
+    const userConfig = resolveExport(await import(pathToFileURL(configPath).href));
 
-    if (!await exists(configPath)) {
-        config = DEFAULT_CONFIG;
-        log(`Configuration file not found, using default configuration`);
-    } else {
-        const userConfig: UserSassCompilerConfig = await import(configPath);
+    log(`Configuration file found, using user configuration: ${JSON.stringify(userConfig)}`);
 
-        log(`Configuration file found, using user configuration: ${JSON.stringify(userConfig)}`);
+    const config = normalizeConfig(userConfig);
 
-        config = normalizeConfig(userConfig);
-
-        log(`Configuration file loaded: ${JSON.stringify(config)}`);
-    }
+    log(`Configuration file loaded: ${JSON.stringify(config)}`);
 
     return config;
 }

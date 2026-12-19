@@ -1,5 +1,7 @@
-import {beforeEach, describe, it} from "node:test";
+import {afterEach, beforeEach, describe, it} from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {loader} from "../../src/config/config";
 import {CompileError} from "../../src/compile/compile-error";
@@ -148,5 +150,72 @@ describe("Tests for compiler configuration", () => {
         await assert.rejects(loader({
             config: missing
         }), {message: `Configuration file not found: ${missing}`});
+    });
+
+    describe('module formats', () => {
+        const entries = "[{baseDir: 'scss', outputDir: 'css'}]";
+        let tmpDir: string;
+        let originalCwd: string;
+
+        // Each test gets its own directory: import() caches the modules by path
+        beforeEach(() => {
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sass-compiler-config'));
+            originalCwd = process.cwd();
+        });
+
+        afterEach(() => {
+            process.chdir(originalCwd);
+            fs.rmSync(tmpDir, {recursive: true, force: true});
+        });
+
+        const write = (file: string, content: string): string => {
+            const filePath = path.join(tmpDir, file);
+            fs.writeFileSync(filePath, content);
+            return filePath;
+        };
+
+        const assertLoaded = (config: Awaited<ReturnType<typeof loader>>) => {
+            assert.equal(config.entries.length, 1);
+            assert.equal(config.entries[0].baseDir, 'scss');
+            assert.equal(config.entries[0].outputConfig.directory, 'css');
+        };
+
+        for (const [description, file, content] of [
+            ['a .mjs file with export default', 'config.mjs', `export default {entries: ${entries}};`],
+            ['a .mjs file with named exports', 'config.mjs', `export const entries = ${entries};`],
+            ['a .mjs file with top-level await', 'config.mjs',
+                `const outputDir = await Promise.resolve('css');\nexport default {entries: [{baseDir: 'scss', outputDir}]};`],
+            ['a .cjs file', 'config.cjs', `module.exports = {entries: ${entries}};`],
+            ['a CommonJS file compiled from an ES module', 'config.js',
+                `Object.defineProperty(exports, '__esModule', {value: true});\nexports.default = {entries: ${entries}};`],
+        ]) {
+            it(`should load ${description}`, async () => {
+                assertLoaded(await loader({config: write(file, content)}));
+            });
+        }
+
+        it('should load a .js file with export default in a "type": "module" package', async () => {
+            write('package.json', JSON.stringify({type: 'module'}));
+
+            assertLoaded(await loader({config: write('sass-compiler.config.js', `export default {entries: ${entries}};`)}));
+        });
+
+        for (const file of ['sass-compiler.config.mjs', 'sass-compiler.config.cjs']) {
+            it(`should find ${file} in the working directory`, async () => {
+                const content = file.endsWith('.mjs') ? `export default {entries: ${entries}};` : `module.exports = {entries: ${entries}};`;
+                write(file, content);
+                process.chdir(tmpDir);
+
+                assertLoaded(await loader({}));
+            });
+        }
+
+        it('should prefer sass-compiler.config.js over the other default files', async () => {
+            write('sass-compiler.config.js', `module.exports = {entries: ${entries}};`);
+            write('sass-compiler.config.mjs', `export default {entries: [{baseDir: 'other', outputDir: 'other'}]};`);
+            process.chdir(tmpDir);
+
+            assertLoaded(await loader({}));
+        });
     });
 });

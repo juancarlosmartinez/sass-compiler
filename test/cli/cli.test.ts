@@ -33,7 +33,7 @@ describe('CLI', () => {
 
         try {
             // Importing the CLI runs it, without waiting for it to finish
-            await import('../../src/cli');
+            await import('../../src/cli.js');
             await waitFor(() => exists('test/cli/scss/Main.css'), 'the CLI compiles the file');
         } finally {
             process.argv = originalArgv;

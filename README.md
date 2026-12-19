@@ -53,6 +53,22 @@ module.exports = {
 
 It replicates the directory structure of the `baseDir` directory in the output directory.
 
+The configuration file can be a CommonJS or an ES module: `sass-compiler.config.mjs` and `sass-compiler.config.cjs` are also looked up, in that order after `sass-compiler.config.js`, and a `sass-compiler.config.js` in a project with `"type": "module"` is loaded as an ES module.
+
+```javascript
+// sass-compiler.config.mjs
+export default {
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputConfig: {
+                directory: './src/app/css',
+            },
+        }
+    ]
+}
+```
+
 You can create multiple entries to compile multiple directories.
 
 ## Advanced usage
@@ -129,7 +145,7 @@ sass-compiler --watch
 
 ## Options
 - `--watch`: Watch the files for changes and recompile them on the fly.
-- `--config <path>`: Specify the path to the configuration file (`--config path` or `--config=path`). By default, it will look for a `sass-compiler.config.js` file in the root of your project.
+- `--config <path>`: Specify the path to the configuration file (`--config path` or `--config=path`). By default, it will look for a `sass-compiler.config.js`, `sass-compiler.config.mjs` or `sass-compiler.config.cjs` file in the root of your project.
 - `--verbose`: Show more information about the compilation process.
 - `--version` or `-v`: Show the version of the package.
 - `--help` or `-h`: Show the help message.

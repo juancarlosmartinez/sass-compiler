@@ -38,7 +38,7 @@ describe('Library API', () => {
     it('should not run the CLI when imported', async (t) => {
         const build = t.mock.method(Options, 'build');
 
-        const library = await import('../../src/index');
+        const library = await import('../../src/index.js');
         await new Promise(resolve => setTimeout(resolve, 100));
 
         assert.equal(build.mock.callCount(), 0);
@@ -47,7 +47,7 @@ describe('Library API', () => {
     });
 
     it('should compile a configuration in any of the accepted formats', async () => {
-        const {compile} = await import('../../src/index');
+        const {compile} = await import('../../src/index.js');
 
         await compile({
             entries: [
@@ -61,7 +61,7 @@ describe('Library API', () => {
     });
 
     it('should not log unless verbose', async (t) => {
-        const {compile} = await import('../../src/index');
+        const {compile} = await import('../../src/index.js');
         const consoleLog = t.mock.method(console, 'log', () => {});
 
         await compile({entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css'}]});
@@ -72,7 +72,7 @@ describe('Library API', () => {
     });
 
     it('should reject with a CompileError', async () => {
-        const {compile, CompileError} = await import('../../src/index');
+        const {compile, CompileError} = await import('../../src/index.js');
 
         await assert.rejects(compile({
             entries: [{baseDir: 'test/index/does-not-exist'}],
@@ -85,7 +85,7 @@ describe('Library API', () => {
     });
 
     it('should not leave watchers running when it rejects in watch mode', async () => {
-        const {compile} = await import('../../src/index');
+        const {compile} = await import('../../src/index.js');
         const activeTimers = () => process.getActiveResourcesInfo().filter(resource => resource === 'Timeout').length;
         const timersBefore = activeTimers();
 
@@ -103,7 +103,7 @@ describe('Library API', () => {
     });
 
     it('should watch until stopped', async () => {
-        const {compile} = await import('../../src/index');
+        const {compile} = await import('../../src/index.js');
 
         const compiler = await compile({
             entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css'}],
