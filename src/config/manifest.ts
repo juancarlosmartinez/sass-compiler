@@ -30,15 +30,6 @@ export class Manifest {
     }
 
     /**
-     * Get the compiled file path for the original file.
-     * @param original The original file path
-     * @returns The compiled file path or undefined if not found
-     */
-    public get(original: string): string | undefined {
-        return this.mapping[original];
-    }
-
-    /**
      * Delete item from the manifest.
      */
     public delete(original: string): void {

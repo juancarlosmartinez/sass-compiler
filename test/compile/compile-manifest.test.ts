@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, it} from "node:test";
 import assert from "node:assert/strict";
 import {Compiler} from "../../src/compile/compile";
+import {EntryCompiler} from "../../src/compile/entry-compiler";
 import {exists} from "../../src/util/fs";
 import {unlink, rm, writeFile, mkdir, readFile} from "node:fs/promises";
 import {Log} from "../../src/util/log";
@@ -181,6 +182,26 @@ describe('Compiler', () => {
         } finally {
             await compiler.stop();
         }
+    });
+
+    it('should build its own manifest when compiled without a Compiler', async () => {
+        await EntryCompiler.build({
+            baseDir: 'test/compile/scss',
+            outputConfig: {
+                directory: 'test/compile/css/v1',
+                filename: '[name].css',
+                manifest: {
+                    path: 'test/compile'
+                }
+            },
+            filenames: /\.scss$/
+        }).compile();
+
+        assert.deepEqual(await readManifest(), {
+            'test/compile/scss/test': 'test/compile/css/v1/test.css',
+            'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.css',
+            'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.css',
+        });
     });
 
     it('should not keep entries of removed files when nothing is compiled', async () => {

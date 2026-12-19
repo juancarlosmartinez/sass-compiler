@@ -5,6 +5,7 @@ import {exists} from "../../src/util/fs";
 import {unlink, rm, writeFile, mkdir, readFile, readdir} from "node:fs/promises";
 import {Log} from "../../src/util/log";
 import {CompileError} from "../../src/compile/compile-error";
+import {EntryCompiler} from "../../src/compile/entry-compiler";
 import {waitFor} from "../helpers/wait-for";
 
 const scssContent = `
@@ -354,6 +355,29 @@ describe('Compiler', () => {
             }
         });
 
+        it('should do nothing for a removed directory without outputs', async (t) => {
+            const consoleError = t.mock.method(console, 'error', () => {});
+            // Partials have no output: there is no output directory for this one
+            await mkdir('test/compile/scss/parts', {recursive: true});
+            await writeFile('test/compile/scss/parts/_vars.scss', '$color: #000000;');
+            const compiler = Compiler.build({watch: true});
+
+            try {
+                await compiler.compile({entries: [{...entry, filenames: /^[^_].*\.scss$/}]});
+                assert.equal(await exists('test/compile/css/v1/parts'), false);
+
+                await rm('test/compile/scss/parts', {recursive: true});
+                // A change made afterwards is still processed: the removal did not break the queue
+                await writeFile('test/compile/scss/test.scss', scssContentChanged);
+
+                await waitFor(async () => (await readFile('test/compile/css/v1/test.css', 'utf-8')).includes('#ffffff'),
+                    'the css is recompiled');
+                assert.equal(consoleError.mock.callCount(), 0);
+            } finally {
+                await compiler.stop();
+            }
+        });
+
         it('should remove only the generated files of a removed directory', async () => {
             await mkdir('test/compile/scss/sub/deeper', {recursive: true});
             await writeFile('test/compile/scss/sub/a.scss', scssContent);
@@ -456,6 +480,25 @@ describe('Compiler', () => {
         });
     });
 
+    it('should keep the css files that do not match the filename template', async () => {
+        await mkdir('test/compile/css/v1', {recursive: true});
+        await writeFile('test/compile/css/v1/vendor.css', '.vendor { color: red; }');
+
+        await Compiler.build().compile({
+            entries: [{
+                baseDir: 'test/compile/scss',
+                outputConfig: {
+                    directory: 'test/compile/css/v1',
+                    filename: '[name].[hash].css'
+                },
+                filenames: /\.scss$/
+            }]
+        });
+
+        // vendor.css has no hash: it was not generated from a source, so it is not removed as a stale output
+        assert.deepEqual((await readdir('test/compile/css/v1')).sort(), ['test.704c8bb7.css', 'vendor.css']);
+    });
+
     describe('source maps', () => {
         const entry = (sourceMap: boolean | undefined, filename = '[name].css') => ({
             baseDir: 'test/compile/scss',
@@ -479,6 +522,13 @@ describe('Compiler', () => {
                 assert.doesNotMatch(await readFile('test/compile/css/v1/test.css', 'utf-8'), /sourceMappingURL/);
             });
         }
+
+        it('should keep the sources of a source map that are not files', () => {
+            const entryCompiler = EntryCompiler.build(entry(true));
+
+            assert.equal(entryCompiler['toMapSource']('data:;charset=utf-8,.a{}', '/out'), 'data:;charset=utf-8,.a{}');
+            assert.equal(entryCompiler['toMapSource']('file:///src/scss/main.scss', '/out/css'), '../../src/scss/main.scss');
+        });
 
         it('should write the source map and link it from the css', async () => {
             await Compiler.build().compile({entries: [entry(true)]});

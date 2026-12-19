@@ -351,7 +351,7 @@ export class EntryCompiler {
                 if (await isDir(fullPath)) {
                     await this.processOutputDir(path.join(inputDir, file), fullPath);
                 } else {
-                    const extension = this.filename ? path.extname(this.filename) : '.css';
+                    const extension = path.extname(this.filename);
 
                     // Source maps are cleaned up like the CSS files they belong to
                     if (stripSourceMapExtension(file).endsWith(extension)) {
@@ -472,7 +472,7 @@ export class EntryCompiler {
      */
     private async removeStaleOutputs(file: string, outputDir: string, outFilename: string): Promise<void> {
         // Without [hash] the output name never changes, so there is nothing to remove
-        if (!this.filename?.includes(HASH_PLACEHOLDER)) {
+        if (!this.filename.includes(HASH_PLACEHOLDER)) {
             return;
         }
 
@@ -511,10 +511,6 @@ export class EntryCompiler {
     private buildOutputFileName(file: string, content: string): string {
         const name = path.basename(file, path.extname(file));
 
-        if (!this.filename) {
-            return `${name}.css`;
-        }
-
         let outputFilename = this.filename;
         if (outputFilename.includes(HASH_PLACEHOLDER)) {
             const hash = crypto.createHash('md5').update(content).digest('hex').substring(0, HASH_LENGTH);
@@ -530,7 +526,7 @@ export class EntryCompiler {
      * @private
      */
     private buildOutputFileNamePattern(): RegExp | null {
-        if (!this.filename || !this.filename.includes(NAME_PLACEHOLDER)) {
+        if (!this.filename.includes(NAME_PLACEHOLDER)) {
             return null;
         }
 
@@ -564,10 +560,6 @@ export class EntryCompiler {
      */
     private getBaseName(file: string): string | null {
         const cssFile = stripSourceMapExtension(file);
-
-        if (!this.filename) {
-            return path.basename(cssFile, path.extname(cssFile));
-        }
 
         return this.outputFileNamePattern?.exec(cssFile)?.groups?.name ?? null;
     }

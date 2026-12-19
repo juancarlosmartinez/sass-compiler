@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {loader} from "../../src/config/config";
+import {loader, normalizeEntry} from "../../src/config/config";
 import {CompileError} from "../../src/compile/compile-error";
 import {Log} from "../../src/util/log";
 
@@ -152,6 +152,15 @@ describe("Tests for compiler configuration", () => {
         await assert.rejects(loader({
             config: missing
         }), {message: `Configuration file not found: ${missing}`});
+    });
+
+    it('should use the default template for an empty filename', () => {
+        for (const entry of [
+            {baseDir: 'scss', outputConfig: {directory: 'css', filename: ''}},
+            {baseDir: 'scss', outputDir: 'css', output: {filename: ''}},
+        ]) {
+            assert.equal(normalizeEntry(entry).outputConfig.filename, '[name].css');
+        }
     });
 
     describe('default filenames', () => {

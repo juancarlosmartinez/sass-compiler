@@ -90,7 +90,9 @@ export const normalizeEntry = (entry: UserCompileEntry, globalOutput?: OutputOpt
         baseDir,
         outputConfig: {
             directory: entry.outputConfig?.directory ?? entry.outputDir ?? baseDir,
-            filename: entry.outputConfig?.filename ?? entry.output?.filename ?? globalOutput?.filename ?? DEFAULT_ENTRY.outputConfig.filename,
+            // An empty template is no template: use the default one
+            filename: (entry.outputConfig?.filename ?? entry.output?.filename ?? globalOutput?.filename)
+                || DEFAULT_ENTRY.outputConfig.filename,
         },
         filenames: entry.filenames ?? DEFAULT_ENTRY.filenames,
     };

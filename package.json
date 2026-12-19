@@ -12,7 +12,7 @@
     "build": "rm -rf dist && tsc --build && rm -rf dist/tsconfig.tsbuildinfo",
     "dev": "tsc --build --watch",
     "build:test": "rm -rf build coverage && mkdir coverage && tsc -p tsconfig.test.json",
-    "test": "npm run build:test && node --test --test-concurrency=1 --enable-source-maps --experimental-test-coverage --test-coverage-include=\"**/src/**\" --test-coverage-lines=85 --test-coverage-branches=82 --test-coverage-functions=82 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"build/test/**/*.test.js\"",
+    "test": "npm run build:test && node --test --test-concurrency=1 --enable-source-maps --experimental-test-coverage --test-coverage-include=\"**/src/**\" --test-coverage-lines=95 --test-coverage-branches=93 --test-coverage-functions=90 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"build/test/**/*.test.js\"",
     "lint": "eslint ."
   },
   "repository": {
