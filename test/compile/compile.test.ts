@@ -307,6 +307,45 @@ describe('Compiler', () => {
         }
     });
 
+    it('should delete only the nested css on delete nested scss file', async () => {
+        await mkdir('test/compile/scss/sub', {
+            recursive: true
+        });
+        await writeFile('test/compile/scss/sub/test.scss', scssContent);
+
+        const compiler = Compiler.build({
+            watch: true
+        });
+
+        await compiler.compile({
+            entries: [{
+                baseDir: 'test/compile/scss',
+                outputConfig: {
+                    directory: 'test/compile/css/v1',
+                    filename: '[name].css'
+                },
+                filenames: /\.scss$/
+            }]
+        });
+
+        try {
+            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+            expect(await exists('test/compile/css/v1/sub/test.css')).toBe(true);
+
+            // Let the watcher finish its initial scan before deleting the file
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await unlink('test/compile/scss/sub/test.scss');
+            await new Promise(resolve => setTimeout(resolve, 1000));
+
+            expect(await exists('test/compile/css/v1/sub/test.css')).toBe(false);
+            // The file with the same name in the root must not be touched
+            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+        } finally {
+            // Stop the watcher even if an assertion fails, so Jest can exit
+            await compiler.stop();
+        }
+    });
+
     it('should generate css files with custom output filename', async () => {
         const compiler = Compiler.build();
 

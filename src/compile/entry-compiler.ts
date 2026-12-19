@@ -198,42 +198,47 @@ export class EntryCompiler {
      * @private
      */
     private async doUnlink(watchPath: string, baseDir: string, outputDir: string): Promise<void> {
-        const relativeFilePath = watchPath.replace(baseDir, '');
+        const relativeFilePath = path.relative(baseDir, watchPath);
 
         log(`File ${relativeFilePath} has been removed`);
 
         const ext = path.extname(relativeFilePath);
-        const filename = path.basename(relativeFilePath).replace(ext, '');
+        const filename = path.basename(relativeFilePath, ext);
 
-        // Find filename that matches the output filename patterns
-        const outputFiles = await readdir(outputDir);
+        // The compiled file lives in the output subdirectory that mirrors the source file's directory
+        const targetDir = path.join(outputDir, path.dirname(relativeFilePath));
+        if (!await exists(targetDir)) {
+            return;
+        }
+
+        // Find the files that match the output filename pattern
+        const outputFiles = await readdir(targetDir, {withFileTypes: true});
+        let removed = false;
 
         for (const outputFile of outputFiles) {
-            const outputExt = path.extname(outputFile);
-            const outputBaseName = this.getBaseName(outputFile, outputExt);
+            if (!outputFile.isFile()) {
+                continue;
+            }
+
+            const outputExt = path.extname(outputFile.name);
+            const outputBaseName = this.getBaseName(outputFile.name, outputExt);
 
             if (outputBaseName === filename) {
-                // If the file matches the output filename pattern, delete it
-                log(`Deleting file ${path.join(outputDir, outputFile)}`);
-                await unlink(path.join(outputDir, outputFile)).catch(err => {
-                    console.error(`Error deleting file ${relativeFilePath}: ${err}`);
+                const outputPath = path.join(targetDir, outputFile.name);
+                log(`Deleting file ${outputPath}`);
+                await unlink(outputPath).catch(err => {
+                    console.error(`Error deleting file ${outputPath}: ${err}`);
                 });
-
-                if (this.manifest) {
-                    const key = path.relative(process.cwd(), watchPath.replace(ext, ''));
-                    this.manifest.delete(key);
-                    await this.manifest.save();
-                    log(`Removed from manifest: ${key}`);
-                }
+                removed = true;
             }
         }
 
-        await rm(path.join(outputDir, `${filename}.css`), {
-            force: true,
-            recursive: true
-        }).catch(err => {
-            console.error(`Error deleting file ${relativeFilePath}: ${err}`);
-        });
+        if (removed && this.manifest) {
+            const key = path.relative(process.cwd(), watchPath.replace(ext, ''));
+            this.manifest.delete(key);
+            await this.manifest.save();
+            log(`Removed from manifest: ${key}`);
+        }
     }
 
     /**

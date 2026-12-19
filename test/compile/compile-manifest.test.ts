@@ -80,6 +80,46 @@ describe('Compiler', () => {
         await compiler.stop();
     });
 
+    it('should remove nested css and its manifest entry on delete nested scss file', async () => {
+        const compiler = Compiler.build({
+            watch: true,
+        });
+
+        await compiler.compile({
+            entries: [{
+                baseDir: 'test/compile/scss',
+                outputConfig: {
+                    directory: 'test/compile/css/v1',
+                    filename: '[name].[hash].css',
+                    manifest: {
+                        path: 'test/compile'
+                    }
+                },
+                filenames: /\.scss$/
+            }],
+        });
+
+        try {
+            // Let the watcher finish its initial scan before deleting the file
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            await unlink('test/compile/scss/2nd/test.scss');
+            await new Promise(resolve => setTimeout(resolve, 1000));
+
+            expect(await exists('test/compile/css/v1/2nd/test.44bd709f.css')).toBe(false);
+            expect(await exists('test/compile/css/v1/test.44bd709f.css')).toBe(true);
+            expect(await exists('test/compile/css/v1/2nd/3rd/test.44bd709f.css')).toBe(true);
+
+            const manifestContent = JSON.parse(await readFile('test/compile/manifest.json').then(buffer => buffer.toString()));
+            expect(manifestContent).toEqual({
+                'test/compile/scss/test': 'test/compile/css/v1/test.44bd709f.css',
+                'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.44bd709f.css',
+            });
+        } finally {
+            // Stop the watcher even if an assertion fails, so Jest can exit
+            await compiler.stop();
+        }
+    });
+
     it('should share the manifest between entries that use the same file', async () => {
         await mkdir('test/compile/scss-other', {
             recursive: true
