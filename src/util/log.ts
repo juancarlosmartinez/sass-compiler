@@ -26,3 +26,10 @@ export class Log {
 export const log = (message: string): void => {
     instance?.log(message);
 }
+
+/**
+ * Print a warning: always, also without --verbose and when the library is used directly.
+ */
+export const warn = (message: string): void => {
+    console.warn(`Warning: ${message}`);
+}

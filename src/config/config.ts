@@ -2,8 +2,9 @@ import path from "node:path";
 import {pathToFileURL} from "node:url";
 import {exists} from "../util/fs";
 import {CompilerOptions} from "../options/options";
-import {log} from "../util/log";
+import {log, warn} from "../util/log";
 import {CompileError} from "../compile/compile-error";
+import {validateConfig} from "./validate";
 
 // Looked up in this order in the working directory when --config is not given
 const CONFIG_FILE_NAMES = ['sass-compiler.config.js', 'sass-compiler.config.mjs', 'sass-compiler.config.cjs'];
@@ -114,9 +115,17 @@ export const normalizeEntry = (entry: UserCompileEntry, globalOutput?: OutputOpt
 /**
  * Normalize a user configuration, in any of the accepted formats, into a complete SassCompilerConfig.
  * A configuration without entries compiles the current directory, like having no configuration file.
+ * An unknown key or a boolean of another type is reported as a warning.
  * @param userConfig The configuration as written by the user
+ * @throws CompileError if a value has the wrong type or a required one is missing
  */
 export const normalizeConfig = (userConfig: UserSassCompilerConfig): SassCompilerConfig => {
+    const {errors, warnings} = validateConfig(userConfig);
+    if (errors.length > 0) {
+        throw new CompileError(`Invalid configuration:\n${errors.map(error => `  - ${error}`).join('\n')}`);
+    }
+    warnings.forEach(warn);
+
     if (!userConfig.entries || userConfig.entries.length === 0) {
         return DEFAULT_CONFIG;
     }
@@ -128,11 +137,14 @@ export const normalizeConfig = (userConfig: UserSassCompilerConfig): SassCompile
 
 /**
  * Get the configuration out of a loaded module: `export default` in ES modules, `module.exports` in CommonJS (which
- * `import()` also exposes as the default export) or the named exports (`export const entries = ...`).
+ * `import()` exposes as the default export) or, without a default export, the named exports
+ * (`export const entries = ...`).
  * @param module The module namespace returned by `import()`
  */
-const resolveExport = (module: unknown): UserSassCompilerConfig => {
-    let config = module;
+const resolveExport = (module: Record<string, unknown>): UserSassCompilerConfig => {
+    // The namespace of a CommonJS module also has the names Node detects in it, and `module.exports` in recent
+    // versions: take the default export, so that they are not reported as unknown keys
+    let config: unknown = 'default' in module ? module.default : module;
     // A CommonJS file compiled from an ES module (`exports.default = ...`) nests the configuration once more
     while (config !== null && typeof config === 'object' && !('entries' in config) && 'default' in config) {
         config = config.default;

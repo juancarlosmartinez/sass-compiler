@@ -103,11 +103,20 @@ module.exports = {
       - `[name]`: The name of the scss/sass file without the extension.
       - `[hash]`: An 8-character hash of the compiled css content.
     - `manifest`: An optional object to generate a JSON manifest that maps each source file (without extension) to its compiled css file.
-      - `path`: The directory where the manifest file is saved.
+      - `path`: The directory where the manifest file is saved. Required.
       - `filename`: The name of the manifest file. Default is `manifest.json`.
   - `filenames`: A regex to match the names of the scss/sass files to compile. Default is `/^[^_.].*\.(scss|sass)$/`, which compiles every scss/sass file except partials (files starting with `_`) and hidden files, as Sass does.
   - `minify`: Whether to minify the compiled css. Default is `true`, or `false` with `--watch`.
   - `sourceMap`: Whether to generate a source map (`<file>.css.map`) for each compiled css file, linked from a `sourceMappingURL` comment. Default is `false`.
+
+### Validation
+The configuration is checked before compiling, so that a mistake does not go unnoticed:
+- A value of the wrong type, like a string in `filenames` or in `outputConfig`, or a `manifest` without `path`, is an error: nothing is compiled.
+- An unknown key, like a misspelled `basedir`, is ignored with a warning that suggests the right key. `minify` and `sourceMap` with a value that is not a boolean are taken as `true` or `false`, also with a warning.
+
+```
+Warning: Unknown key entries[0].basedir is ignored: did you mean entries[0].baseDir?
+```
 
 ### Alternative format
 The following format is also accepted. Inside an entry, `outputConfig` takes precedence over `outputDir` and `output`.
@@ -170,7 +179,7 @@ compile({
         }
     ]
 }).catch(err => {
-    // A CompileError means that a file failed to compile (the details have been printed) or an entry is invalid
+    // A CompileError means that a file failed to compile (the details have been printed) or the configuration is invalid
     console.error(err.message);
     process.exitCode = 1;
 });

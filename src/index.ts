@@ -40,7 +40,7 @@ export interface SassCompiler {
  * @param config The configuration, in any of the formats accepted by the configuration file
  * @param options The compile options
  * @returns A handle to stop watching, once the initial compilation has finished
- * @throws CompileError if a file fails to compile (except in watch mode) or an entry is invalid
+ * @throws CompileError if a file fails to compile (except in watch mode) or the configuration is invalid
  */
 export const compile = async (config: UserSassCompilerConfig, options: CompileOptions = {}): Promise<SassCompiler> => {
     Log.init(options);

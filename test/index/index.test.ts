@@ -98,6 +98,28 @@ describe('Library API', () => {
         }), {message: '1 file(s) failed to compile in test/index/scss'});
     });
 
+    it('should reject an invalid configuration before compiling, and warn about unknown keys', async (t) => {
+        const {compile, CompileError} = await import('../../src/index.js');
+        const consoleWarn = t.mock.method(console, 'warn', () => {});
+
+        await assert.rejects(compile({
+            // A JavaScript user can pass anything
+            entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css', filenames: '*.scss' as unknown as RegExp}],
+        }), (err: unknown) => {
+            assert.ok(err instanceof CompileError);
+            assert.equal(err.message,
+                'Invalid configuration:\n  - entries[0].filenames must be a regular expression, got a string ("*.scss")');
+            return true;
+        });
+        assert.equal(await exists('test/index/css'), false);
+
+        await compile({entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css', minfy: true} as object]});
+        assert.deepEqual(consoleWarn.mock.calls.map(call => call.arguments), [
+            ['Warning: Unknown key entries[0].minfy is ignored: did you mean entries[0].minify?'],
+        ]);
+        assert.equal(await exists('test/index/css/test.css'), true);
+    });
+
     it('should not leave watchers running when it rejects in watch mode', async () => {
         const {compile} = await import('../../src/index.js');
         const activeTimers = () => process.getActiveResourcesInfo().filter(resource => resource === 'Timeout').length;

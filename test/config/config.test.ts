@@ -1,9 +1,9 @@
-import {afterEach, beforeEach, describe, it} from "node:test";
+import {afterEach, beforeEach, describe, it, mock} from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {loader, normalizeEntry} from "../../src/config/config";
+import {loader, normalizeConfig, normalizeEntry, UserSassCompilerConfig} from "../../src/config/config";
 import {CompileError} from "../../src/compile/compile-error";
 import {Log} from "../../src/util/log";
 
@@ -11,9 +11,18 @@ const DEFAULT_FILENAMES = '^[^_.].*\\.(scss|sass)$';
 
 describe("Tests for compiler configuration", () => {
 
+    let consoleWarn: ReturnType<typeof mock.method>;
+
     beforeEach(() => {
         Log.init({});
+        consoleWarn = mock.method(console, 'warn', () => {});
     });
+
+    afterEach(() => {
+        mock.restoreAll();
+    });
+
+    const warnings = () => consoleWarn.mock.calls.map(call => call.arguments[0]);
 
     it('should load the default configuration', async () => {
         const config = await loader({});
@@ -154,6 +163,33 @@ describe("Tests for compiler configuration", () => {
         }), {message: `Configuration file not found: ${missing}`});
     });
 
+    it('should reject an invalid configuration with every error', () => {
+        const config = {entries: [{baseDir: 42, outputConfig: 'css'}]} as unknown as UserSassCompilerConfig;
+
+        assert.throws(() => normalizeConfig(config), (err: unknown) => {
+            assert.ok(err instanceof CompileError);
+            assert.equal(err.message, 'Invalid configuration:\n'
+                + '  - entries[0].baseDir must be a string, got a number (42)\n'
+                + '  - entries[0].outputConfig must be an object, got a string ("css")');
+            return true;
+        });
+    });
+
+    it('should warn about unknown keys and still load the configuration', () => {
+        const config = normalizeConfig({entries: [{baseDir: 'scss', outDir: 'css'}]} as unknown as UserSassCompilerConfig);
+
+        assert.equal(config.entries[0].baseDir, 'scss');
+        assert.deepEqual(warnings(), [
+            'Warning: Unknown key entries[0].outDir is ignored: expected one of baseDir, outputConfig, outputDir, '
+            + 'output, filenames, minify, sourceMap',
+        ]);
+    });
+
+    it('should reject a configuration file that exports something else than an object', async () => {
+        await assert.rejects(loader({config: 'test/config/test-config-invalid.js'}),
+            {message: 'Invalid configuration:\n  - The configuration must be an object, got an array'});
+    });
+
     it('should use the default template for an empty filename', () => {
         for (const entry of [
             {baseDir: 'scss', outputConfig: {directory: 'css', filename: ''}},
@@ -202,6 +238,8 @@ describe("Tests for compiler configuration", () => {
         };
 
         const assertLoaded = (config: Awaited<ReturnType<typeof loader>>) => {
+            // The other exports of the module, like `default` or `module.exports`, are not configuration keys
+            assert.deepEqual(warnings(), []);
             assert.equal(config.entries.length, 1);
             assert.equal(config.entries[0].baseDir, 'scss');
             assert.equal(config.entries[0].outputConfig.directory, 'css');
@@ -213,6 +251,8 @@ describe("Tests for compiler configuration", () => {
             ['a .mjs file with top-level await', 'config.mjs',
                 `const outputDir = await Promise.resolve('css');\nexport default {entries: [{baseDir: 'scss', outputDir}]};`],
             ['a .cjs file', 'config.cjs', `module.exports = {entries: ${entries}};`],
+            // Node also exposes `entries` (and `module.exports`, in recent versions) as named exports
+            ['a .cjs file with exports.entries', 'config.cjs', `exports.entries = ${entries};`],
             ['a CommonJS file compiled from an ES module', 'config.js',
                 `Object.defineProperty(exports, '__esModule', {value: true});\nexports.default = {entries: ${entries}};`],
         ]) {

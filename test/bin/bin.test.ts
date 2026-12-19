@@ -71,6 +71,29 @@ describe("Compile", () => {
         assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), false);
     });
 
+    it("should warn about an unknown key in the configuration and compile anyway", () => {
+        fs.writeFileSync(path.join(tmpDir, 'sass-compiler.config.js'),
+            "module.exports = {entries: [{baseDir: '.', outputConfig: {directory: '.'}, sourcemap: true}]};");
+
+        const result = spawnSync('node', [executable], {cwd: tmpDir, encoding: 'utf-8'});
+
+        assert.equal(result.status, 0);
+        assert.match(result.stderr, /^Warning: Unknown key entries\[0\]\.sourcemap is ignored: did you mean entries\[0\]\.sourceMap\?$/m);
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), true);
+    });
+
+    it("should exit with code 1 on an invalid configuration, without compiling", () => {
+        fs.writeFileSync(path.join(tmpDir, 'sass-compiler.config.js'),
+            "module.exports = {entries: [{baseDir: '.', outputConfig: '.'}]};");
+
+        const result = spawnSync('node', [executable], {cwd: tmpDir, encoding: 'utf-8'});
+
+        assert.equal(result.status, 1);
+        assert.equal(result.stderr,
+            'Error: Invalid configuration:\n  - entries[0].outputConfig must be an object, got a string (".")\n');
+        assert.equal(fs.existsSync(path.join(tmpDir, 'test.css')), false);
+    });
+
     it("should exit with code 1 when a file fails to compile", async () => {
         fs.writeFileSync(path.join(tmpDir, 'broken.scss'), 'body { color: red');
 
