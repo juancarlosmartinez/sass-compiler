@@ -44,6 +44,14 @@ describe("Compile", () => {
         expect(fs.existsSync(path.join(tmpDir, 'broken.css'))).toBe(false);
     });
 
+    it("should compile without a package.json in the working directory", async () => {
+        fs.unlinkSync(path.join(tmpDir, 'package.json'));
+
+        const code = await run();
+        expect(code).toBe(0);
+        expect(fs.existsSync(path.join(tmpDir, 'test.css'))).toBe(true);
+    });
+
     it("should delete css file - watch", async () => {
         const child = await run({
             watch: true
