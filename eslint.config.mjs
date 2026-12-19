@@ -7,9 +7,9 @@ export default tseslint.config(
     {
         ignores: [
             'dist',
+            'build',
             'node_modules',
             'coverage',
-            'jest.config.js',
             'test/**/*.js',
         ]
     },

@@ -1,3 +1,5 @@
+import {describe, it} from "node:test";
+import assert from "node:assert/strict";
 import {EntryCompiler} from "../../src/compile/entry-compiler";
 
 const buildEntry = (filename: string): EntryCompiler => EntryCompiler.build({
@@ -11,15 +13,15 @@ const buildEntry = (filename: string): EntryCompiler => EntryCompiler.build({
 
 describe('buildReverseOutputFileName', () => {
 
-    it('devuelve el nombre .scss cuando el filename es simple', async () => {
-        expect(buildEntry('[name].css')['getBaseName']('archivo.css')).toBe('archivo');
+    it('devuelve el nombre .scss cuando el filename es simple', () => {
+        assert.equal(buildEntry('[name].css')['getBaseName']('archivo.css'), 'archivo');
     });
 
-    it('devuelve el nombre .scss cuando el filename es con hash', async () => {
-        expect(buildEntry('[name].[hash].css')['getBaseName']('archivo.1234abcd.css')).toBe('archivo');
+    it('devuelve el nombre .scss cuando el filename es con hash', () => {
+        assert.equal(buildEntry('[name].[hash].css')['getBaseName']('archivo.1234abcd.css'), 'archivo');
     });
 
-    it.each([
+    for (const [template, file, name] of [
         ['app-[name].css', 'app-main.css', 'main'],
         ['[name].min.css', 'main.min.css', 'main'],
         ['[hash]-[name].css', 'deadbeef-main.css', 'main'],
@@ -27,30 +29,36 @@ describe('buildReverseOutputFileName', () => {
         ['[name]-[name].css', 'main-main.css', 'main'],
         ['[name].css', 'main.css.map', 'main'],
         ['[name].[hash].css', 'main.1234abcd.css.map', 'main'],
-    ])('con la plantilla %s, %s se genera a partir de %s', async (template, file, name) => {
-        expect(buildEntry(template)['getBaseName'](file)).toBe(name);
-    });
+    ]) {
+        it(`con la plantilla ${template}, ${file} se genera a partir de ${name}`, () => {
+            assert.equal(buildEntry(template)['getBaseName'](file), name);
+        });
+    }
 
-    it.each([
+    for (const [template, file] of [
         ['[name].[hash].css', 'archivo.css'],
         ['[name].[hash].css', 'archivo.notahash.css'],
         ['app-[name].css', 'main.css'],
         ['[name]-[name].css', 'main-other.css'],
         ['bundle.css', 'bundle.css'],
-    ])('con la plantilla %s, %s no se ha generado a partir de ningún fuente', async (template, file) => {
-        expect(buildEntry(template)['getBaseName'](file)).toBeNull();
-    });
+    ]) {
+        it(`con la plantilla ${template}, ${file} no se ha generado a partir de ningún fuente`, () => {
+            assert.equal(buildEntry(template)['getBaseName'](file), null);
+        });
+    }
 
-    it.each([
+    for (const template of [
         '[name].css',
         'app-[name].css',
         '[name].[hash].css',
         '[hash]-[name].css',
         '[name].[hash].min.css',
-    ])('getBaseName es el inverso de buildOutputFileName con la plantilla %s', async (template) => {
-        const entry = buildEntry(template);
-        const output = entry['buildOutputFileName']('/src/scss/main.theme.scss', '.a { color: red; }');
+    ]) {
+        it(`getBaseName es el inverso de buildOutputFileName con la plantilla ${template}`, () => {
+            const entry = buildEntry(template);
+            const output = entry['buildOutputFileName']('/src/scss/main.theme.scss', '.a { color: red; }');
 
-        expect(entry['getBaseName'](output)).toBe('main.theme');
-    });
+            assert.equal(entry['getBaseName'](output), 'main.theme');
+        });
+    }
 });

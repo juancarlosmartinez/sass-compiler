@@ -127,6 +127,12 @@ export class EntryCompiler {
             log(`Created directory ${outputDir}`);
         }
 
+        // Start watching before the initial compilation: a change made while it runs queues a new one instead of
+        // being lost
+        if (this.options?.watch) {
+            await this.startWatcher(baseDir, outputDir);
+        }
+
         // Initial processor
         const failed = await this.processDirs(baseDir, outputDir).catch(err => {
             console.error(err);
@@ -141,76 +147,87 @@ export class EntryCompiler {
         if (failed > 0 && !this.options?.watch) {
             return Promise.reject(new CompileError(`${failed} file(s) failed to compile in ${this.baseDir}`));
         }
+    }
 
-        // Watcher
-        if (this.options?.watch) {
-            log(`Watching directory ${baseDir}...`);
+    /**
+     * Start the watcher and wait until it has scanned the base directory, so that every change made after this
+     * resolves is seen.
+     * @param baseDir The absolute path of the base directory
+     * @param outputDir The absolute path of the output directory
+     */
+    private async startWatcher(baseDir: string, outputDir: string): Promise<void> {
+        log(`Watching directory ${baseDir}...`);
 
-            this._watcher = watch(baseDir, {
-                ignored: (file, _stats) => !!_stats && _stats.isFile() && !this.isWatchedFile(path.basename(file)),
-                persistent: true,
-                interval: 100,
-                depth: 10,
-            });
+        this._watcher = watch(baseDir, {
+            ignored: (file, _stats) => !!_stats && _stats.isFile() && !this.isWatchedFile(path.basename(file)),
+            // The initial compilation already processes the existing files
+            ignoreInitial: true,
+            persistent: true,
+            interval: 100,
+            depth: 10,
+        });
 
-            const recompile = async (): Promise<void> => {
-                try {
-                    // Compilation errors have already been reported by processFile
-                    await this.processDir(baseDir, outputDir);
-                } catch (err) {
-                    console.error(err);
-                    return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
-                }
-            };
+        const recompile = async (): Promise<void> => {
+            try {
+                // Compilation errors have already been reported by processFile
+                await this.processDir(baseDir, outputDir);
+            } catch (err) {
+                console.error(err);
+                return Promise.reject(new Error(`Error processing directory ${this.baseDir}`));
+            }
+        };
 
-            this._watcher.on('all', async (event, watchPath) => {
-                log(`File ${watchPath} has been ${event}`);
-                switch (event) {
-                    case 'add':
-                    case 'change':
-                        this.changeQueue?.push(new ChangeEvent(event, recompile));
+        this._watcher.on('all', async (event, watchPath) => {
+            log(`File ${watchPath} has been ${event}`);
+            switch (event) {
+                case 'add':
+                case 'change':
+                    this.changeQueue?.push(new ChangeEvent(event, recompile));
+                    break;
+                case 'unlink':
+                    if (!this.matchFile(path.basename(watchPath))) {
+                        // A partial has no output of its own: recompile so the files that import it are updated
+                        // (or report that they no longer compile).
+                        this.changeQueue?.push(new ChangeEvent('change', recompile));
                         break;
-                    case 'unlink':
-                        if (!this.matchFile(path.basename(watchPath))) {
-                            // A partial has no output of its own: recompile so the files that import it are updated
-                            // (or report that they no longer compile).
-                            this.changeQueue?.push(new ChangeEvent('change', recompile));
-                            break;
+                    }
+                    this.changeQueue?.push(new ChangeEvent('unlink', async () => {
+                        try {
+                            return await this.doUnlink(watchPath, baseDir, outputDir);
+                        } catch (err) {
+                            console.error(err);
+                            return Promise.reject(new Error(`Error processing unlink for file ${watchPath}`));
                         }
-                        this.changeQueue?.push(new ChangeEvent('unlink', async () => {
-                            try {
-                                return await this.doUnlink(watchPath, baseDir, outputDir);
-                            } catch (err) {
-                                console.error(err);
-                                return Promise.reject(new Error(`Error processing unlink for file ${watchPath}`));
-                            }
-                        }));
-                        break;
-                    case 'unlinkDir':
-                        this.changeQueue?.push(new ChangeEvent('unlinkDir', async () => {
-                            try {
-                                return await this.doUnlinkDir(watchPath, baseDir, outputDir);
-                            } catch (err) {
-                                console.error(err);
-                                return Promise.reject(new Error(`Error processing unlinkDir for directory ${watchPath}`));
-                            }
-                        }));
-                        break;
-                }
-            });
-        }
+                    }));
+                    break;
+                case 'unlinkDir':
+                    this.changeQueue?.push(new ChangeEvent('unlinkDir', async () => {
+                        try {
+                            return await this.doUnlinkDir(watchPath, baseDir, outputDir);
+                        } catch (err) {
+                            console.error(err);
+                            return Promise.reject(new Error(`Error processing unlinkDir for directory ${watchPath}`));
+                        }
+                    }));
+                    break;
+            }
+        });
+
+        const watcher = this._watcher;
+        await new Promise<void>(resolve => watcher.once('ready', () => resolve()));
     }
 
     /**
      * Stop the watcher.
      */
     public async stop(): Promise<void> {
-        // The queue starts with the compiler, so stop it even if the watcher was never created
-        this.changeQueue?.stop();
         if (this._watcher) {
             await this._watcher.close();
             this._watcher = null;
         }
+        // The queue starts with the compiler, so stop it even if the watcher was never created. Wait for the change
+        // being processed, so that nothing is written after this resolves.
+        await this.changeQueue?.stop();
     }
 
     /**

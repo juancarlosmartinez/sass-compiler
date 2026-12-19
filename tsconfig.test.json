@@ -6,7 +6,9 @@
   ],
   "compilerOptions": {
     "rootDir": ".",
-    "noEmit": true,
-    "types": ["node", "jest"]
+    "outDir": "./build",
+    "declaration": false,
+    "sourceMap": true,
+    "types": ["node"]
   }
 }

@@ -1,7 +1,10 @@
+import {afterEach, beforeEach, describe, it} from "node:test";
+import assert from "node:assert/strict";
 import {Compiler} from "../../src/compile/compile";
 import {exists} from "../../src/util/fs";
 import {unlink, rm, writeFile, mkdir, readFile} from "node:fs/promises";
 import {Log} from "../../src/util/log";
+import {waitFor} from "../helpers/wait-for";
 
 const scssContent = `
     body {
@@ -11,6 +14,8 @@ const scssContent = `
     }
 `;
 
+
+const readManifest = async () => JSON.parse(await readFile('test/compile/manifest.json', 'utf-8'));
 
 describe('Compiler', () => {
 
@@ -33,51 +38,48 @@ describe('Compiler', () => {
             watch: true,
         });
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].[hash].css',
-                    manifest: {
-                        path: 'test/compile'
-                    }
-                },
-                filenames: /\.scss$/
-            }],
-        });
+        try {
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].[hash].css',
+                        manifest: {
+                            path: 'test/compile'
+                        }
+                    },
+                    filenames: /\.scss$/
+                }],
+            });
 
-        await new Promise(resolve => setTimeout(resolve, 1000));
+            assert.equal(await exists('test/compile/css/v1'), true);
+            assert.equal(await exists('test/compile/css/v1/test.44bd709f.css'), true);
+            assert.equal(await exists('test/compile/css/v1/2nd'), true);
+            assert.equal(await exists('test/compile/css/v1/2nd/test.44bd709f.css'), true);
+            assert.equal(await exists('test/compile/css/v1/2nd/3rd'), true);
+            assert.equal(await exists('test/compile/css/v1/2nd/3rd/test.44bd709f.css'), true);
 
+            assert.deepEqual(await readManifest(), {
+                'test/compile/scss/test': 'test/compile/css/v1/test.44bd709f.css',
+                'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.44bd709f.css',
+                'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.44bd709f.css',
+            });
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.44bd709f.css')).toBe(true);
-        expect(await exists('test/compile/css/v1/2nd')).toBe(true);
-        expect(await exists('test/compile/css/v1/2nd/test.44bd709f.css')).toBe(true);
-        expect(await exists('test/compile/css/v1/2nd/3rd')).toBe(true);
-        expect(await exists('test/compile/css/v1/2nd/3rd/test.44bd709f.css')).toBe(true);
+            await unlink('test/compile/scss/test.scss');
 
-        expect(await exists('test/compile/manifest.json')).toBe(true);
-
-        let manifestContent = JSON.parse(await readFile('test/compile/manifest.json').then(buffer => buffer.toString()));
-
-        expect(manifestContent['test/compile/scss/test']).toBe('test/compile/css/v1/test.44bd709f.css');
-        expect(manifestContent['test/compile/scss/2nd/test']).toBe('test/compile/css/v1/2nd/test.44bd709f.css');
-        expect(manifestContent['test/compile/scss/2nd/3rd/test']).toBe('test/compile/css/v1/2nd/3rd/test.44bd709f.css');
-
-        await unlink('test/compile/scss/test.scss');
-
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        expect(await exists('test/compile/scss/test.scss')).toBe(false);
-        expect(await exists('test/compile/css/v1/test.44bd709f.css')).toBe(false);
-
-        manifestContent = JSON.parse(await readFile('test/compile/manifest.json').then(buffer => buffer.toString()));
-        expect(manifestContent['test/compile/scss/test']).toBe(undefined);
-        expect(manifestContent['test/compile/scss/2nd/test']).toBe('test/compile/css/v1/2nd/test.44bd709f.css');
-        expect(manifestContent['test/compile/scss/2nd/3rd/test']).toBe('test/compile/css/v1/2nd/3rd/test.44bd709f.css');
-
-        await compiler.stop();
+            // The manifest is saved after the css is deleted
+            await waitFor(async () => (await readManifest())['test/compile/scss/test'] === undefined,
+                'the manifest entry is removed');
+            assert.equal(await exists('test/compile/css/v1/test.44bd709f.css'), false);
+            assert.deepEqual(await readManifest(), {
+                'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.44bd709f.css',
+                'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.44bd709f.css',
+            });
+        } finally {
+            // Stop the watcher even if an assertion fails, so the test run can end
+            await compiler.stop();
+        }
     });
 
     it('should remove nested css and its manifest entry on delete nested scss file', async () => {
@@ -85,37 +87,35 @@ describe('Compiler', () => {
             watch: true,
         });
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].[hash].css',
-                    manifest: {
-                        path: 'test/compile'
-                    }
-                },
-                filenames: /\.scss$/
-            }],
-        });
-
         try {
-            // Let the watcher finish its initial scan before deleting the file
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].[hash].css',
+                        manifest: {
+                            path: 'test/compile'
+                        }
+                    },
+                    filenames: /\.scss$/
+                }],
+            });
+
             await unlink('test/compile/scss/2nd/test.scss');
-            await new Promise(resolve => setTimeout(resolve, 1000));
 
-            expect(await exists('test/compile/css/v1/2nd/test.44bd709f.css')).toBe(false);
-            expect(await exists('test/compile/css/v1/test.44bd709f.css')).toBe(true);
-            expect(await exists('test/compile/css/v1/2nd/3rd/test.44bd709f.css')).toBe(true);
+            await waitFor(async () => (await readManifest())['test/compile/scss/2nd/test'] === undefined,
+                'the manifest entry is removed');
+            assert.equal(await exists('test/compile/css/v1/2nd/test.44bd709f.css'), false);
+            assert.equal(await exists('test/compile/css/v1/test.44bd709f.css'), true);
+            assert.equal(await exists('test/compile/css/v1/2nd/3rd/test.44bd709f.css'), true);
 
-            const manifestContent = JSON.parse(await readFile('test/compile/manifest.json').then(buffer => buffer.toString()));
-            expect(manifestContent).toEqual({
+            assert.deepEqual(await readManifest(), {
                 'test/compile/scss/test': 'test/compile/css/v1/test.44bd709f.css',
                 'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.44bd709f.css',
             });
         } finally {
-            // Stop the watcher even if an assertion fails, so Jest can exit
+            // Stop the watcher even if an assertion fails, so the test run can end
             await compiler.stop();
         }
     });
@@ -139,7 +139,7 @@ describe('Compiler', () => {
         await unlink('test/compile/scss/test.scss');
         await Compiler.build().compile(config);
 
-        expect(JSON.parse(await readFile('test/compile/manifest.json', 'utf-8'))).toEqual({
+        assert.deepEqual(JSON.parse(await readFile('test/compile/manifest.json', 'utf-8')), {
             'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.css',
             'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.css',
         });
@@ -148,8 +148,8 @@ describe('Compiler', () => {
         await rm('test/compile/scss/2nd', {recursive: true, force: true});
         await Compiler.build().compile(config);
 
-        expect(await exists('test/compile/css/v1/2nd')).toBe(false);
-        expect(JSON.parse(await readFile('test/compile/manifest.json', 'utf-8'))).toEqual({});
+        assert.equal(await exists('test/compile/css/v1/2nd'), false);
+        assert.deepEqual(JSON.parse(await readFile('test/compile/manifest.json', 'utf-8')), {});
     });
 
     it('should share the manifest between entries that use the same file', async () => {
@@ -185,7 +185,7 @@ describe('Compiler', () => {
 
         const manifestContent = JSON.parse(await readFile('test/compile/manifest.json').then(buffer => buffer.toString()));
 
-        expect(manifestContent).toEqual({
+        assert.deepEqual(manifestContent, {
             'test/compile/scss/test': 'test/compile/css/v1/test.css',
             'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.css',
             'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.css',

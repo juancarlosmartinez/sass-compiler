@@ -1,13 +1,16 @@
+import {afterEach, beforeEach, describe, it} from "node:test";
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {Options, readOwnVersion} from "../../src/options/options";
 
-const ownVersion = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf-8')).version;
+// The tests run from the repository root (the compiled tests live in build/, so __dirname cannot be used)
+const ownVersion = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf-8')).version;
 
 describe("Tests for compiler options", () => {
 
-    it('should parse default options', async () => {
+    it('should parse default options', () => {
         const originalArgv = process.argv;
         process.argv = [
             'node',
@@ -16,14 +19,14 @@ describe("Tests for compiler options", () => {
 
         const options = Options.build();
 
-        expect(options.watch).toBe(false);
-        expect(options.verbose).toBe(false);
-        expect(options.config).toBe(undefined);
+        assert.equal(options.watch, false);
+        assert.equal(options.verbose, false);
+        assert.equal(options.config, undefined);
 
         process.argv = originalArgv;
     });
 
-    it('should parse options with arguments', async () => {
+    it('should parse options with arguments', () => {
         const originalArgv = process.argv;
         process.argv = [
             'node',
@@ -35,9 +38,9 @@ describe("Tests for compiler options", () => {
 
         const options = Options.build();
 
-        expect(options.watch).toBe(true);
-        expect(options.verbose).toBe(true);
-        expect(options.config).toBe('config.json');
+        assert.equal(options.watch, true);
+        assert.equal(options.verbose, true);
+        assert.equal(options.config, 'config.json');
 
         process.argv = originalArgv;
     });
@@ -60,16 +63,16 @@ describe("Tests for compiler options", () => {
             fs.rmSync(tmpDir, {recursive: true, force: true});
         });
 
-        it('should build the options when the working directory has no package.json', async () => {
+        it('should build the options when the working directory has no package.json', () => {
             process.argv = ['node', 'script.js', '--watch'];
 
-            expect(Options.build().watch).toBe(true);
+            assert.equal(Options.build().watch, true);
         });
 
-        it('should read its own version, not the one of the project in the working directory', async () => {
+        it('should read its own version, not the one of the project in the working directory', () => {
             fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({name: 'my-app', version: '9.9.9'}));
 
-            expect(readOwnVersion()).toBe(ownVersion);
+            assert.equal(readOwnVersion(), ownVersion);
         });
     });
 
@@ -84,20 +87,20 @@ describe("Tests for compiler options", () => {
             fs.rmSync(tmpDir, {recursive: true, force: true});
         });
 
-        it('should skip the package.json of other packages and invalid ones on the way up', async () => {
+        it('should skip the package.json of other packages and invalid ones on the way up', () => {
             const nested = path.join(tmpDir, 'node_modules', 'node-sass-compiler', 'dist', 'options');
             fs.mkdirSync(nested, {recursive: true});
             fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({name: 'my-app', version: '9.9.9'}));
             fs.writeFileSync(path.join(tmpDir, 'node_modules', 'node-sass-compiler', 'package.json'), JSON.stringify({name: 'node-sass-compiler', version: '1.2.3'}));
             fs.writeFileSync(path.join(nested, '..', 'package.json'), '{ not json');
 
-            expect(readOwnVersion(nested)).toBe('1.2.3');
+            assert.equal(readOwnVersion(nested), '1.2.3');
         });
 
-        it('should return unknown when there is no package.json of the library', async () => {
+        it('should return unknown when there is no package.json of the library', () => {
             fs.writeFileSync(path.join(tmpDir, 'package.json'), JSON.stringify({name: 'my-app', version: '9.9.9'}));
 
-            expect(readOwnVersion(tmpDir)).toBe('unknown');
+            assert.equal(readOwnVersion(tmpDir), 'unknown');
         });
     });
 });

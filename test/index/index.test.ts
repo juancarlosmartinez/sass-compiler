@@ -1,6 +1,9 @@
+import {afterEach, beforeEach, describe, it} from "node:test";
+import assert from "node:assert/strict";
 import {mkdir, readFile, rm, writeFile} from "node:fs/promises";
 import {Options} from "../../src/options/options";
 import {exists} from "../../src/util/fs";
+import {waitFor} from "../helpers/wait-for";
 
 const scssContent = `
     body {
@@ -20,7 +23,6 @@ describe('Library API', () => {
     });
 
     afterEach(async () => {
-        jest.restoreAllMocks();
         await Promise.all([
             rm('test/index/scss', {
                 recursive: true,
@@ -33,15 +35,15 @@ describe('Library API', () => {
         ]);
     });
 
-    it('should not run the CLI when imported', async () => {
-        const build = jest.spyOn(Options, 'build');
+    it('should not run the CLI when imported', async (t) => {
+        const build = t.mock.method(Options, 'build');
 
         const library = await import('../../src/index');
         await new Promise(resolve => setTimeout(resolve, 100));
 
-        expect(build).not.toHaveBeenCalled();
-        expect(typeof library.compile).toBe('function');
-        expect(typeof library.CompileError).toBe('function');
+        assert.equal(build.mock.callCount(), 0);
+        assert.equal(typeof library.compile, 'function');
+        assert.equal(typeof library.CompileError, 'function');
     });
 
     it('should compile a configuration in any of the accepted formats', async () => {
@@ -54,32 +56,32 @@ describe('Library API', () => {
             ],
         });
 
-        expect(await exists('test/index/css/a/test.css')).toBe(true);
-        expect(await exists('test/index/css/b/test.min.css')).toBe(true);
+        assert.equal(await exists('test/index/css/a/test.css'), true);
+        assert.equal(await exists('test/index/css/b/test.min.css'), true);
     });
 
-    it('should not log unless verbose', async () => {
+    it('should not log unless verbose', async (t) => {
         const {compile} = await import('../../src/index');
-        const consoleLog = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const consoleLog = t.mock.method(console, 'log', () => {});
 
         await compile({entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css'}]});
-        expect(consoleLog).not.toHaveBeenCalled();
+        assert.equal(consoleLog.mock.callCount(), 0);
 
         await compile({entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css'}]}, {verbose: true});
-        expect(consoleLog).toHaveBeenCalled();
+        assert.ok(consoleLog.mock.callCount() > 0);
     });
 
     it('should reject with a CompileError', async () => {
         const {compile, CompileError} = await import('../../src/index');
 
-        await expect(compile({
+        await assert.rejects(compile({
             entries: [{baseDir: 'test/index/does-not-exist'}],
-        })).rejects.toBeInstanceOf(CompileError);
+        }), CompileError);
 
         await writeFile('test/index/scss/broken.scss', 'body { color: red');
-        await expect(compile({
+        await assert.rejects(compile({
             entries: [{baseDir: 'test/index/scss', outputDir: 'test/index/css'}],
-        })).rejects.toThrow('1 file(s) failed to compile in test/index/scss');
+        }), {message: '1 file(s) failed to compile in test/index/scss'});
     });
 
     it('should not leave watchers running when it rejects in watch mode', async () => {
@@ -87,15 +89,17 @@ describe('Library API', () => {
         const activeTimers = () => process.getActiveResourcesInfo().filter(resource => resource === 'Timeout').length;
         const timersBefore = activeTimers();
 
-        await expect(compile({
+        await assert.rejects(compile({
             entries: [
                 {baseDir: 'test/index/scss', outputDir: 'test/index/css'},
                 {baseDir: 'test/index/does-not-exist'},
             ],
-        }, {watch: true})).rejects.toThrow(/^Base directory not found: /);
+        }, {watch: true}), {message: /^Base directory not found: /});
 
-        // Each entry's change queue polls with an interval: none must be left running
-        expect(activeTimers()).toBeLessThanOrEqual(timersBefore);
+        // Each entry's change queue polls with an interval: none must be left running. Chokidar does not cancel its
+        // throttling timers on close, but they expire within a second.
+        await waitFor(() => activeTimers() <= timersBefore, `no timers are left running (${timersBefore} before)`,
+            {timeout: 2000});
     });
 
     it('should watch until stopped', async () => {
@@ -106,14 +110,12 @@ describe('Library API', () => {
         }, {watch: true});
 
         try {
-            expect(await readFile('test/index/css/test.css', 'utf-8')).toContain('#000000');
+            assert.match(await readFile('test/index/css/test.css', 'utf-8'), /#000000/);
 
-            // Let the watcher finish its initial scan before changing the file
-            await new Promise(resolve => setTimeout(resolve, 1000));
             await writeFile('test/index/scss/test.scss', scssContent.replace('#000000', '#ffffff'));
-            await new Promise(resolve => setTimeout(resolve, 1000));
 
-            expect(await readFile('test/index/css/test.css', 'utf-8')).toContain('#ffffff');
+            await waitFor(async () => (await readFile('test/index/css/test.css', 'utf-8')).includes('#ffffff'),
+                'the css is recompiled');
         } finally {
             await compiler.stop();
         }

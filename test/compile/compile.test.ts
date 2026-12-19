@@ -1,8 +1,11 @@
+import {afterEach, beforeEach, describe, it} from "node:test";
+import assert from "node:assert/strict";
 import {Compiler} from "../../src/compile/compile";
 import {exists} from "../../src/util/fs";
 import {unlink, rm, writeFile, mkdir, readFile, readdir} from "node:fs/promises";
 import {Log} from "../../src/util/log";
 import {CompileError} from "../../src/compile/compile-error";
+import {waitFor} from "../helpers/wait-for";
 
 const scssContent = `
     body {
@@ -46,15 +49,15 @@ describe('Compiler', () => {
             }]
         });
 
-        expect(compiler).toBeInstanceOf(Compiler);
+        assert.ok((compiler) instanceof Compiler);
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+        assert.equal(await exists('test/compile/css/v1'), true);
+        assert.equal(await exists('test/compile/css/v1/test.css'), true);
 
         await unlink('test/compile/scss/test.scss');
 
-        expect(await exists('test/compile/scss//test.scss')).toBe(false);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+        assert.equal(await exists('test/compile/scss//test.scss'), false);
+        assert.equal(await exists('test/compile/css/v1/test.css'), true);
 
         await compiler.compile({
             entries: [{
@@ -67,7 +70,7 @@ describe('Compiler', () => {
             }]
         });
 
-        expect(await exists('test/compile/css/v1/test.css')).toBe(false);
+        assert.equal(await exists('test/compile/css/v1/test.css'), false);
 
         await compiler.stop();
     });
@@ -77,28 +80,26 @@ describe('Compiler', () => {
             watch: true
         });
 
-        expect(compiler).toBeInstanceOf(Compiler);
+        try {
+            assert.ok(compiler instanceof Compiler);
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /\.scss$/
-            }]
-        });
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /\.scss$/
+                }]
+            });
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await unlink('test/compile/scss/test.scss');
-
-        expect(await exists('test/compile/scss/test.scss')).toBe(false);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await compiler.stop();
+            assert.equal(await exists('test/compile/css/v1'), true);
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
+        } finally {
+            // Stop the watcher even if an assertion fails, so the test run can end
+            await compiler.stop();
+        }
     });
 
     it('should change css on change scss file', async () => {
@@ -106,28 +107,26 @@ describe('Compiler', () => {
             watch: true
         });
 
-        expect(compiler).toBeInstanceOf(Compiler);
+        try {
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /\.scss$/
+                }]
+            });
+            assert.match(await readFile('test/compile/css/v1/test.css', 'utf-8'), /#000000/);
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /\.scss$/
-            }]
-        });
+            await writeFile('test/compile/scss/test.scss', scssContentChanged);
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await writeFile('test/compile/scss/test.scss', scssContentChanged);
-
-        expect(await exists('test/compile/scss/test.scss')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await compiler.stop();
+            await waitFor(async () => (await readFile('test/compile/css/v1/test.css', 'utf-8')).includes('#ffffff'),
+                'the css is recompiled');
+        } finally {
+            await compiler.stop();
+        }
     });
 
     it('should change css on change scss file minified', async () => {
@@ -135,30 +134,27 @@ describe('Compiler', () => {
             watch: true
         });
 
-        expect(compiler).toBeInstanceOf(Compiler);
+        try {
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /\.scss$/,
+                    minify: true
+                }]
+            });
+            assert.equal(await readFile('test/compile/css/v1/test.css', 'utf-8'), 'body .my-class{color:#000}');
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /\.scss$/,
-                minify: true,
-                sourceMap: false
-            }]
-        });
+            await writeFile('test/compile/scss/test.scss', scssContentChanged);
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await writeFile('test/compile/scss/test.scss', scssContentChanged);
-
-        expect(await exists('test/compile/scss/test.scss')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await compiler.stop();
+            await waitFor(async () => await readFile('test/compile/css/v1/test.css', 'utf-8') === 'body .my-class{color:#fff}',
+                'the css is recompiled minified');
+        } finally {
+            await compiler.stop();
+        }
     });
 
     it('should delete css on delete scss file', async () => {
@@ -166,76 +162,65 @@ describe('Compiler', () => {
             watch: true
         });
 
-        expect(compiler).toBeInstanceOf(Compiler);
+        try {
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /\.scss$/
+                }]
+            });
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /\.scss$/
-            }]
-        });
+            // Right after compile() resolves: the watcher must already see the change
+            await rm('test/compile/scss/test.scss');
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-
-        await rm('test/compile/scss/test.scss', {
-            force: true,
-            recursive: true
-        });
-
-        expect(await exists('test/compile/scss/test.scss')).toBe(false);
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        expect(await exists('test/compile/css/v1/test.css')).toBe(false);
-
-        await compiler.stop();
+            await waitFor(async () => !await exists('test/compile/css/v1/test.css'), 'the css is deleted');
+        } finally {
+            await compiler.stop();
+        }
     });
 
-    it('should delete css dir on delete scss dir', async () => {
+    it('should delete css dir on delete scss dir in watch mode', async () => {
         const compiler = Compiler.build({
             watch: true
         });
 
-        await mkdir('test/compile/scss/src', {
-            recursive: true
-        });
+        try {
+            await mkdir('test/compile/scss/src', {
+                recursive: true
+            });
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /\.scss$/
+                }]
+            });
 
-        expect(compiler).toBeInstanceOf(Compiler);
+            await writeFile('test/compile/scss/src/test.scss', scssContentChanged);
+            await waitFor(() => exists('test/compile/css/v1/src/test.css'), 'the css of the new file is written');
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /\.scss$/
-            }]
-        });
+            await rm('test/compile/scss/src', {
+                force: true,
+                recursive: true
+            });
 
-        await writeFile('test/compile/scss/src/test.scss', scssContentChanged);
-
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-        expect(await exists('test/compile/css/v1/src/test.css')).toBe(true);
-
-        await rm('test/compile/scss/src', {
-            force: true,
-            recursive: true
-        });
-
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
-        expect(await exists('test/compile/scss/src')).toBe(false);
-
-        await compiler.stop();
+            await waitFor(async () => !await exists('test/compile/css/v1/src'), 'the css dir is deleted');
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
+        } finally {
+            await compiler.stop();
+        }
     });
 
-    it('should delete css dir on delete scss dir', async () => {
+    it('should delete the css dir of a removed scss dir on compile', async () => {
         await mkdir('test/compile/css/v1/src', {
             recursive: true
         });
@@ -245,9 +230,9 @@ describe('Compiler', () => {
             writeFile('test/compile/css/v1/src/test.css', 'body { color: #000000; }')
         ]);
 
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-        expect(await exists('test/compile/css/v1/src/test.css')).toBe(true);
-        expect(await exists('test/compile/scss/src/test.scss')).toBe(false);
+        assert.equal(await exists('test/compile/css/v1/test.css'), true);
+        assert.equal(await exists('test/compile/css/v1/src/test.css'), true);
+        assert.equal(await exists('test/compile/scss/src/test.scss'), false);
 
         const compiler = Compiler.build();
 
@@ -262,14 +247,12 @@ describe('Compiler', () => {
             }]
         });
 
-        await new Promise(resolve => setTimeout(resolve, 1000));
-
         await compiler.stop();
 
-        expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-        expect(await exists('test/compile/css/v1/src/test.css')).toBe(false);
-        expect(await exists('test/compile/css/v1/src')).toBe(false);
-        expect(await exists('test/compile/scss/src/test.scss')).toBe(false);
+        assert.equal(await exists('test/compile/css/v1/test.css'), true);
+        assert.equal(await exists('test/compile/css/v1/src/test.css'), false);
+        assert.equal(await exists('test/compile/css/v1/src'), false);
+        assert.equal(await exists('test/compile/scss/src/test.scss'), false);
     });
 
     it('should recompile on partial change', async () => {
@@ -280,30 +263,28 @@ describe('Compiler', () => {
             watch: true
         });
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /^[a-zA-Z].+\.(scss|sass)$/
-            }]
-        });
-
         try {
-            expect(await readFile('test/compile/css/v1/main.css', 'utf-8')).toContain('#000000');
-            expect(await exists('test/compile/css/v1/_vars.css')).toBe(false);
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /^[a-zA-Z].+\.(scss|sass)$/
+                }]
+            });
 
-            // Let the watcher finish its initial scan before changing the partial
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            assert.match(await readFile('test/compile/css/v1/main.css', 'utf-8'), /#000000/);
+            assert.equal(await exists('test/compile/css/v1/_vars.css'), false);
+
             await writeFile('test/compile/scss/_vars.scss', '$color: #ffffff;');
-            await new Promise(resolve => setTimeout(resolve, 1000));
 
-            expect(await readFile('test/compile/css/v1/main.css', 'utf-8')).toContain('#ffffff');
-            expect(await exists('test/compile/css/v1/_vars.css')).toBe(false);
+            await waitFor(async () => (await readFile('test/compile/css/v1/main.css', 'utf-8')).includes('#ffffff'),
+                'the file that uses the partial is recompiled');
+            assert.equal(await exists('test/compile/css/v1/_vars.css'), false);
         } finally {
-            // Stop the watcher even if an assertion fails, so Jest can exit
+            // Stop the watcher even if an assertion fails, so the test run can end
             await compiler.stop();
         }
     });
@@ -318,31 +299,28 @@ describe('Compiler', () => {
             watch: true
         });
 
-        await compiler.compile({
-            entries: [{
-                baseDir: 'test/compile/scss',
-                outputConfig: {
-                    directory: 'test/compile/css/v1',
-                    filename: '[name].css'
-                },
-                filenames: /\.scss$/
-            }]
-        });
-
         try {
-            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-            expect(await exists('test/compile/css/v1/sub/test.css')).toBe(true);
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css'
+                    },
+                    filenames: /\.scss$/
+                }]
+            });
 
-            // Let the watcher finish its initial scan before deleting the file
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
+            assert.equal(await exists('test/compile/css/v1/sub/test.css'), true);
+
             await unlink('test/compile/scss/sub/test.scss');
-            await new Promise(resolve => setTimeout(resolve, 1000));
 
-            expect(await exists('test/compile/css/v1/sub/test.css')).toBe(false);
+            await waitFor(async () => !await exists('test/compile/css/v1/sub/test.css'), 'the nested css is deleted');
             // The file with the same name in the root must not be touched
-            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
         } finally {
-            // Stop the watcher even if an assertion fails, so Jest can exit
+            // Stop the watcher even if an assertion fails, so the test run can end
             await compiler.stop();
         }
     });
@@ -364,10 +342,13 @@ describe('Compiler', () => {
                 entries: [entry('test/compile/scss', 'test/compile/css/v1')]
             });
 
-            await expect(promise).rejects.toBeInstanceOf(CompileError);
-            await expect(promise).rejects.toThrow('1 file(s) failed to compile in test/compile/scss');
-            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-            expect(await exists('test/compile/css/v1/broken.css')).toBe(false);
+            await assert.rejects(promise, (err: unknown) => {
+                assert.ok(err instanceof CompileError);
+                assert.equal(err.message, '1 file(s) failed to compile in test/compile/scss');
+                return true;
+            });
+            assert.equal(await exists('test/compile/css/v1/test.css'), true);
+            assert.equal(await exists('test/compile/css/v1/broken.css'), false);
         });
 
         it('should reject when the base directory does not exist', async () => {
@@ -375,8 +356,11 @@ describe('Compiler', () => {
                 entries: [entry('test/compile/does-not-exist', 'test/compile/css/v1')]
             });
 
-            await expect(promise).rejects.toBeInstanceOf(CompileError);
-            await expect(promise).rejects.toThrow(/^Base directory not found: .*test\/compile\/does-not-exist$/);
+            await assert.rejects(promise, (err: unknown) => {
+                assert.ok(err instanceof CompileError);
+                assert.match(err.message, /^Base directory not found: .*test\/compile\/does-not-exist$/);
+                return true;
+            });
         });
 
         it('should reject when the base directory is a file', async () => {
@@ -384,7 +368,7 @@ describe('Compiler', () => {
                 entries: [entry('test/compile/scss/test.scss', 'test/compile/css/v1')]
             });
 
-            await expect(promise).rejects.toThrow(/^Base directory not found: /);
+            await assert.rejects(promise, {message: /^Base directory not found: /});
         });
 
         it('should compile the other entries when one fails and report it', async () => {
@@ -395,8 +379,8 @@ describe('Compiler', () => {
                 ]
             });
 
-            await expect(promise).rejects.toThrow(/^Base directory not found: /);
-            expect(await exists('test/compile/css/v2/test.css')).toBe(true);
+            await assert.rejects(promise, {message: /^Base directory not found: /});
+            assert.equal(await exists('test/compile/css/v2/test.css'), true);
         });
 
         it('should keep watching when a file fails to compile in watch mode', async () => {
@@ -407,18 +391,15 @@ describe('Compiler', () => {
             });
 
             try {
-                await expect(compiler.compile({
+                assert.equal(await compiler.compile({
                     entries: [entry('test/compile/scss', 'test/compile/css/v1')]
-                })).resolves.toBeUndefined();
+                }), undefined);
 
-                // Let the watcher finish its initial scan before fixing the file
-                await new Promise(resolve => setTimeout(resolve, 1000));
                 await writeFile('test/compile/scss/broken.scss', 'body { color: red; }');
-                await new Promise(resolve => setTimeout(resolve, 1000));
 
-                expect(await exists('test/compile/css/v1/broken.css')).toBe(true);
+                await waitFor(() => exists('test/compile/css/v1/broken.css'), 'the fixed file is compiled');
             } finally {
-                // Stop the watcher even if an assertion fails, so Jest can exit
+                // Stop the watcher even if an assertion fails, so the test run can end
                 await compiler.stop();
             }
         });
@@ -435,58 +416,60 @@ describe('Compiler', () => {
             ...(sourceMap === undefined ? {} : {sourceMap}),
         });
 
-        it.each([false, true])('should not write a source map by default (watch: %s)', async (watch) => {
-            const compiler = Compiler.build({watch});
+        for (const watch of [false, true]) {
+            it(`should not write a source map by default (watch: ${watch})`, async () => {
+                const compiler = Compiler.build({watch});
 
-            await compiler.compile({entries: [entry(undefined)]});
-            await compiler.stop();
+                await compiler.compile({entries: [entry(undefined)]});
+                await compiler.stop();
 
-            expect(await exists('test/compile/css/v1/test.css')).toBe(true);
-            expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
-            expect(await readFile('test/compile/css/v1/test.css', 'utf-8')).not.toContain('sourceMappingURL');
-        });
+                assert.equal(await exists('test/compile/css/v1/test.css'), true);
+                assert.equal(await exists('test/compile/css/v1/test.css.map'), false);
+                assert.doesNotMatch(await readFile('test/compile/css/v1/test.css', 'utf-8'), /sourceMappingURL/);
+            });
+        }
 
         it('should write the source map and link it from the css', async () => {
             await Compiler.build().compile({entries: [entry(true)]});
 
             const css = await readFile('test/compile/css/v1/test.css', 'utf-8');
-            expect(css).toMatch(/\/\*# sourceMappingURL=test\.css\.map \*\/\n$/);
+            assert.match(css, /\/\*# sourceMappingURL=test\.css\.map \*\/\n$/);
 
             const map = JSON.parse(await readFile('test/compile/css/v1/test.css.map', 'utf-8'));
-            expect(map.version).toBe(3);
-            expect(map.file).toBe('test.css');
-            expect(map.sources).toEqual(['../../scss/test.scss']);
-            expect(map.mappings).not.toBe('');
+            assert.equal(map.version, 3);
+            assert.equal(map.file, 'test.css');
+            assert.deepEqual(map.sources, ['../../scss/test.scss']);
+            assert.notEqual(map.mappings, '');
         });
 
         it('should name the source map after a hashed css file', async () => {
             await Compiler.build().compile({entries: [entry(true, '[name].[hash].css')]});
 
             // Same hash as without source maps: the comment is not part of it
-            expect(await exists('test/compile/css/v1/test.704c8bb7.css')).toBe(true);
-            expect(await exists('test/compile/css/v1/test.704c8bb7.css.map')).toBe(true);
-            expect(await readFile('test/compile/css/v1/test.704c8bb7.css', 'utf-8'))
-                .toContain('/*# sourceMappingURL=test.704c8bb7.css.map */');
+            assert.equal(await exists('test/compile/css/v1/test.704c8bb7.css'), true);
+            assert.equal(await exists('test/compile/css/v1/test.704c8bb7.css.map'), true);
+            assert.ok((await readFile('test/compile/css/v1/test.704c8bb7.css', 'utf-8'))
+                .includes('/*# sourceMappingURL=test.704c8bb7.css.map */'));
         });
 
         it('should not write a source map when disabled, and remove an old one', async () => {
             await Compiler.build().compile({entries: [entry(true)]});
-            expect(await exists('test/compile/css/v1/test.css.map')).toBe(true);
+            assert.equal(await exists('test/compile/css/v1/test.css.map'), true);
 
             await Compiler.build().compile({entries: [entry(false)]});
-            expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
-            expect(await readFile('test/compile/css/v1/test.css', 'utf-8')).not.toContain('sourceMappingURL');
+            assert.equal(await exists('test/compile/css/v1/test.css.map'), false);
+            assert.doesNotMatch(await readFile('test/compile/css/v1/test.css', 'utf-8'), /sourceMappingURL/);
         });
 
         it('should remove the source map with its css when the source is deleted', async () => {
             await Compiler.build().compile({entries: [entry(true)]});
-            expect(await exists('test/compile/css/v1/test.css.map')).toBe(true);
+            assert.equal(await exists('test/compile/css/v1/test.css.map'), true);
 
             await unlink('test/compile/scss/test.scss');
             await Compiler.build().compile({entries: [entry(true)]});
 
-            expect(await exists('test/compile/css/v1/test.css')).toBe(false);
-            expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+            assert.equal(await exists('test/compile/css/v1/test.css'), false);
+            assert.equal(await exists('test/compile/css/v1/test.css.map'), false);
         });
 
         it('should remove the source map with its css when the source is deleted in watch mode', async () => {
@@ -494,20 +477,16 @@ describe('Compiler', () => {
                 watch: true
             });
 
-            await compiler.compile({entries: [entry(true)]});
-
             try {
-                expect(await exists('test/compile/css/v1/test.css.map')).toBe(true);
+                await compiler.compile({entries: [entry(true)]});
+                assert.equal(await exists('test/compile/css/v1/test.css.map'), true);
 
-                // Let the watcher finish its initial scan before deleting the file
-                await new Promise(resolve => setTimeout(resolve, 1000));
                 await unlink('test/compile/scss/test.scss');
-                await new Promise(resolve => setTimeout(resolve, 1000));
 
-                expect(await exists('test/compile/css/v1/test.css')).toBe(false);
-                expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+                await waitFor(async () => !await exists('test/compile/css/v1/test.css'), 'the css is deleted');
+                assert.equal(await exists('test/compile/css/v1/test.css.map'), false);
             } finally {
-                // Stop the watcher even if an assertion fails, so Jest can exit
+                // Stop the watcher even if an assertion fails, so the test run can end
                 await compiler.stop();
             }
         });
@@ -531,17 +510,17 @@ describe('Compiler', () => {
 
             await Compiler.build().compile({entries: [entry]});
             const first = await outputs();
-            expect(first).toHaveLength(4);
+            assert.equal((first).length, 4);
 
             await writeFile('test/compile/scss/test.scss', scssContentChanged);
             await Compiler.build().compile({entries: [entry]});
             const second = await outputs();
 
             // test.<new hash>.css and its map replace the previous ones; test.theme.* is untouched
-            expect(second).toHaveLength(4);
-            expect(second.filter(file => file.startsWith('test.theme.'))).toEqual(first.filter(file => file.startsWith('test.theme.')));
-            expect(second.filter(file => !file.startsWith('test.theme.'))).not.toEqual(first.filter(file => !file.startsWith('test.theme.')));
-            expect(second.filter(file => /^test\.[0-9a-f]{8}\.css(\.map)?$/.test(file))).toHaveLength(2);
+            assert.equal((second).length, 4);
+            assert.deepEqual(second.filter(file => file.startsWith('test.theme.')), first.filter(file => file.startsWith('test.theme.')));
+            assert.notDeepEqual(second.filter(file => !file.startsWith('test.theme.')), first.filter(file => !file.startsWith('test.theme.')));
+            assert.equal((second.filter(file => /^test\.[0-9a-f]{8}\.css(\.map)?$/.test(file))).length, 2);
         });
 
         it('should remove the previous output of a file when its content changes in watch mode', async () => {
@@ -549,22 +528,20 @@ describe('Compiler', () => {
                 watch: true
             });
 
-            await compiler.compile({entries: [entry]});
-
             try {
+                await compiler.compile({entries: [entry]});
                 const first = await outputs();
-                expect(first).toHaveLength(2);
+                assert.equal(first.length, 2);
 
-                // Let the watcher finish its initial scan before changing the file
-                await new Promise(resolve => setTimeout(resolve, 1000));
                 await writeFile('test/compile/scss/test.scss', scssContentChanged);
-                await new Promise(resolve => setTimeout(resolve, 1000));
 
-                const second = await outputs();
-                expect(second).toHaveLength(2);
-                expect(second).not.toEqual(first);
+                // The new outputs are written before the previous ones are removed
+                await waitFor(async () => {
+                    const current = await outputs();
+                    return current.length === 2 && current.every(file => !first.includes(file));
+                }, 'the hashed outputs are replaced');
             } finally {
-                // Stop the watcher even if an assertion fails, so Jest can exit
+                // Stop the watcher even if an assertion fails, so the test run can end
                 await compiler.stop();
             }
         });
@@ -581,16 +558,16 @@ describe('Compiler', () => {
         }];
 
         await Compiler.build().compile({entries});
-        expect(await exists('test/compile/css/v1/app-test.css')).toBe(true);
+        assert.equal(await exists('test/compile/css/v1/app-test.css'), true);
 
         // A second run cleans the output directory: the generated file must survive it
         await Compiler.build().compile({entries});
-        expect(await exists('test/compile/css/v1/app-test.css')).toBe(true);
+        assert.equal(await exists('test/compile/css/v1/app-test.css'), true);
 
         // Once the source is deleted, the next run removes it
         await unlink('test/compile/scss/test.scss');
         await Compiler.build().compile({entries});
-        expect(await exists('test/compile/css/v1/app-test.css')).toBe(false);
+        assert.equal(await exists('test/compile/css/v1/app-test.css'), false);
     });
 
     it('should generate css files with custom output filename', async () => {
@@ -607,8 +584,8 @@ describe('Compiler', () => {
             }],
         });
 
-        expect(await exists('test/compile/css/v1')).toBe(true);
-        expect(await exists('test/compile/css/v1/test.704c8bb7.css')).toBe(true);
+        assert.equal(await exists('test/compile/css/v1'), true);
+        assert.equal(await exists('test/compile/css/v1/test.704c8bb7.css'), true);
 
     });
 
