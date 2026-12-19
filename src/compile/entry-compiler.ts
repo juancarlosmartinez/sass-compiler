@@ -21,8 +21,8 @@ type BuildOptions = {
 export class EntryCompiler {
     /* STATIC */
     public static build(entry: CompileEntry, buildOptions?: BuildOptions): EntryCompiler {
-        const {options} = buildOptions || {};
-        return new EntryCompiler(entry, options);
+        const {options, manifest} = buildOptions || {};
+        return new EntryCompiler(entry, options, manifest);
     }
 
     /* INSTANCE */
@@ -38,13 +38,16 @@ export class EntryCompiler {
     private constructor(
         entry: CompileEntry,
         private readonly options?: CompilerOptions,
+        manifest?: Manifest,
     ) {
         this.baseDir = entry.baseDir;
         this.outputDir = entry.outputConfig.directory;
         this.filename = entry.outputConfig.filename;
         this.filenames = entry.filenames;
 
-        if (entry.outputConfig?.manifest) {
+        if (manifest) {
+            this.manifest = manifest;
+        } else if (entry.outputConfig?.manifest) {
             this.manifest = Manifest.build(entry.outputConfig.manifest);
             log(`Building manifest for entry at ${this.baseDir}`);
         }

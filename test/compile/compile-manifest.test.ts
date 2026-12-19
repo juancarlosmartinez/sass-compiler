@@ -80,8 +80,55 @@ describe('Compiler', () => {
         await compiler.stop();
     });
 
+    it('should share the manifest between entries that use the same file', async () => {
+        await mkdir('test/compile/scss-other', {
+            recursive: true
+        });
+        await writeFile('test/compile/scss-other/other.scss', scssContent);
+
+        const compiler = Compiler.build();
+        const manifest = {
+            path: 'test/compile'
+        };
+
+        await compiler.compile({
+            entries: [{
+                baseDir: 'test/compile/scss',
+                outputConfig: {
+                    directory: 'test/compile/css/v1',
+                    filename: '[name].css',
+                    manifest,
+                },
+                filenames: /\.scss$/
+            }, {
+                baseDir: 'test/compile/scss-other',
+                outputConfig: {
+                    directory: 'test/compile/css/other',
+                    filename: '[name].css',
+                    manifest,
+                },
+                filenames: /\.scss$/
+            }],
+        });
+
+        const manifestContent = JSON.parse(await readFile('test/compile/manifest.json').then(buffer => buffer.toString()));
+
+        expect(manifestContent).toEqual({
+            'test/compile/scss/test': 'test/compile/css/v1/test.css',
+            'test/compile/scss/2nd/test': 'test/compile/css/v1/2nd/test.css',
+            'test/compile/scss/2nd/3rd/test': 'test/compile/css/v1/2nd/3rd/test.css',
+            'test/compile/scss-other/other': 'test/compile/css/other/other.css',
+        });
+
+        await compiler.stop();
+    });
+
     afterEach(async () => {
         await Promise.all([
+            rm('test/compile/scss-other', {
+                recursive: true,
+                force: true
+            }),
             rm('test/compile/scss', {
                 recursive: true,
                 force: true

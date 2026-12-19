@@ -41,6 +41,70 @@ export interface CompileEntry {
     sourceMap?: boolean;
 }
 
+/**
+ * Output options in the alternative (README) format: `output: { filename, manifest }`.
+ */
+export type OutputOptions = {
+    filename?: string;
+    manifest?: ManifestConfig;
+}
+
+/**
+ * An entry as written by the user. Every field is optional and two formats are accepted:
+ * - `outputConfig: { directory, filename, manifest }`
+ * - `outputDir` + `output: { filename, manifest }`
+ * When both are given, `outputConfig` takes precedence.
+ */
+export interface UserCompileEntry {
+    baseDir?: string;
+    outputConfig?: Partial<CompileEntry['outputConfig']>;
+    outputDir?: string;
+    output?: OutputOptions;
+    filenames?: RegExp;
+    minify?: boolean;
+    sourceMap?: boolean;
+}
+
+/**
+ * The configuration as written by the user. A top-level `output` applies to every entry
+ * that does not define its own.
+ */
+export interface UserSassCompilerConfig {
+    entries?: UserCompileEntry[];
+    output?: OutputOptions;
+}
+
+/**
+ * Normalize a user entry, in any of the accepted formats, into a complete CompileEntry.
+ * @param entry The entry as written by the user
+ * @param globalOutput The top-level `output` options, if any
+ */
+export const normalizeEntry = (entry: UserCompileEntry, globalOutput?: OutputOptions): CompileEntry => {
+    const baseDir = entry.baseDir || DEFAULT_ENTRY.baseDir;
+
+    const normalized: CompileEntry = {
+        baseDir,
+        outputConfig: {
+            directory: entry.outputConfig?.directory ?? entry.outputDir ?? baseDir,
+            filename: entry.outputConfig?.filename ?? entry.output?.filename ?? globalOutput?.filename ?? DEFAULT_ENTRY.outputConfig.filename,
+        },
+        filenames: entry.filenames ?? DEFAULT_ENTRY.filenames,
+    };
+
+    const manifest = entry.outputConfig?.manifest ?? entry.output?.manifest ?? globalOutput?.manifest;
+    if (manifest) {
+        normalized.outputConfig.manifest = manifest;
+    }
+    if (entry.minify !== undefined) {
+        normalized.minify = entry.minify;
+    }
+    if (entry.sourceMap !== undefined) {
+        normalized.sourceMap = entry.sourceMap;
+    }
+
+    return normalized;
+}
+
 export const loader = async (options: CompilerOptions): Promise<SassCompilerConfig> => {
     log(`Loading configuration file: ${options.config || CONFIG_FILE_NAME}`);
 
@@ -57,31 +121,16 @@ export const loader = async (options: CompilerOptions): Promise<SassCompilerConf
         config = DEFAULT_CONFIG;
         log(`Configuration file not found, using default configuration`);
     } else {
-        const userConfig: SassCompilerConfig = await import(configPath);
+        const userConfig: UserSassCompilerConfig = await import(configPath);
 
         log(`Configuration file found, using user configuration: ${JSON.stringify(userConfig)}`);
 
         if (!userConfig.entries || userConfig.entries.length === 0) {
             config = DEFAULT_CONFIG;
         } else {
-            userConfig.entries.forEach(entry => {
-                if (!entry.baseDir) {
-                    entry.baseDir = DEFAULT_ENTRY.baseDir;
-                }
-
-                if (!entry.outputConfig) {
-                    entry.outputConfig = {
-                        ...DEFAULT_ENTRY.outputConfig,
-                    };
-                    entry.outputConfig.directory = entry.baseDir || DEFAULT_ENTRY.outputConfig?.directory;
-                }
-
-                if (!entry.filenames) {
-                    entry.filenames = DEFAULT_ENTRY.filenames;
-                }
-            });
-
-            config = userConfig;
+            config = {
+                entries: userConfig.entries.map(entry => normalizeEntry(entry, userConfig.output)),
+            };
         }
 
         log(`Configuration file loaded: ${JSON.stringify(config)}`);

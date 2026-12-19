@@ -43,31 +43,81 @@ module.exports = {
     entries: [
         {
             baseDir: './src/app/scss',
-            outputDir: './src/app/css',
+            outputConfig: {
+                directory: './src/app/css',
+            },
         }
     ]
 }
 ```
 
-It replies the directory structure of the `baseDir` directory in the `outputDir` directory.
+It replicates the directory structure of the `baseDir` directory in the output directory.
 
 You can create multiple entries to compile multiple directories.
 
 ## Advanced usage
 There are some options you can use to customize the compilation process.
-- `entries`: An array of objects that specify the input and output directories. Each object should have a `baseDir` property (the directory containing the scss/sass files) and an `outputDir` property (the directory where the compiled css files will be saved).+
-  - `baseDir`: The directory containing the scss/sass files. This
-  - `outputDir`: The directory where the compiled css files will be saved. The directory structure of the `baseDir` directory will be replicated in the `outputDir` directory.
-  - `filenames`: A regex pattern to match the filenames of the scss/sass files to compile.
-  - `minify`: A boolean value that indicates whether to minify the compiled css files. Default is `false`.
-  - `sourceMap`: A boolean value that indicates whether to generate source maps for the compiled css files. Default is `false`.
-- `output`: An optional object that specifies the output options for the compiled css files.
-  - `filename`: The name of the compiled css file. You can use placeholders like `[name]` and `[hash]` to customize the filename.
-    - `[name]`: The name of the scss/sass file without the extension.
-    - `[hash]`: A 8-character hash of the content of the scss/sass file.
-  - `manifest`: An optional object that specifies the manifest options for the compiled css files.
-    - `path`: The path to the manifest file.
-    - `filename`: The name of the manifest file. If not specified, it will default to `manifest.json`.
+
+```javascript
+module.exports = {
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputConfig: {
+                directory: './public/css',
+                filename: '[name].[hash].css',
+                manifest: {
+                    path: './public',
+                    filename: 'manifest.json',
+                },
+            },
+            filenames: /^[a-zA-Z].+\.(scss|sass)$/,
+            minify: true,
+            sourceMap: false,
+        }
+    ]
+}
+```
+
+- `entries`: An array of objects, one per directory to compile. Every property is optional.
+  - `baseDir`: The directory containing the scss/sass files. Default is `.`.
+  - `outputConfig`: The output options.
+    - `directory`: The directory where the compiled css files will be saved. The directory structure of `baseDir` is replicated in it. Default is the same directory as `baseDir`.
+    - `filename`: The name of the compiled css file. Default is `[name].css`. You can use these placeholders:
+      - `[name]`: The name of the scss/sass file without the extension.
+      - `[hash]`: An 8-character hash of the compiled css content.
+    - `manifest`: An optional object to generate a JSON manifest that maps each source file (without extension) to its compiled css file.
+      - `path`: The directory where the manifest file is saved.
+      - `filename`: The name of the manifest file. Default is `manifest.json`.
+  - `filenames`: A regex to match the names of the scss/sass files to compile. Default is `/^[a-zA-Z].+\.(scss|sass)$/`, which skips partials (files starting with `_`).
+  - `minify`: Whether to minify the compiled css. Default is `true`, or `false` with `--watch`.
+  - `sourceMap`: Whether to generate source maps. Default is `true`, or `false` with `--watch`.
+
+### Alternative format
+The following format is also accepted. Inside an entry, `outputConfig` takes precedence over `outputDir` and `output`.
+
+```javascript
+module.exports = {
+    // Optional: default output options for every entry that does not set its own
+    output: {
+        filename: '[name].[hash].css',
+        manifest: {
+            path: './public',
+        },
+    },
+    entries: [
+        {
+            baseDir: './src/app/scss',
+            outputDir: './public/css',       // same as outputConfig.directory
+            output: {                        // same as outputConfig.filename / outputConfig.manifest
+                filename: '[name].css',
+            },
+        }
+    ]
+}
+```
+
+Entries that point to the same manifest file share it, so a single manifest can list the files of every entry.
 
 
 ## Development

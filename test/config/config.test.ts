@@ -62,6 +62,61 @@ describe("Tests for compiler configuration", () => {
         expect(config.entries[3].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
     });
 
+    it('should load the alternative format (outputDir + output)', async () => {
+        const config = await loader({
+            config: 'test/config/test-config-5.js'
+        });
+
+        expect(config.entries.length).toBe(1);
+        expect(config.entries[0].baseDir).toBe('test/fixtures');
+        expect(config.entries[0].outputConfig).toEqual({
+            directory: 'test/css',
+            filename: '[name].[hash].css',
+            manifest: {
+                path: 'test',
+            },
+        });
+        expect(config.entries[0].filenames.source).toBe('^[a-zA-Z].+\\.(scss|sass)$');
+    });
+
+    it('should apply the top-level output and give precedence to outputConfig', async () => {
+        const config = await loader({
+            config: 'test/config/test-config-6.js'
+        });
+
+        expect(config.entries.length).toBe(2);
+
+        expect(config.entries[0].outputConfig).toEqual({
+            directory: 'test/a-css',
+            filename: '[name].min.css',
+            manifest: {
+                path: 'test',
+                filename: 'assets.json',
+            },
+        });
+        expect(config.entries[0].minify).toBeUndefined();
+        expect(config.entries[0].sourceMap).toBeUndefined();
+
+        expect(config.entries[1].outputConfig).toEqual({
+            directory: 'test/b-css',
+            filename: '[name].css',
+            manifest: {
+                path: 'test',
+                filename: 'assets.json',
+            },
+        });
+        expect(config.entries[1].minify).toBe(false);
+        expect(config.entries[1].sourceMap).toBe(true);
+    });
+
+    it('should fill the filename when outputConfig is partial', async () => {
+        const config = await loader({
+            config: 'test/config/test-config-3.js'
+        });
+
+        expect(config.entries[1].outputConfig.filename).toBe('[name].css');
+    });
+
     it('should fail to load the user configuration with invalid entry', async () => {
         await loader({
             config: 'test/config/test-config-4.js'
