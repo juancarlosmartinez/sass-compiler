@@ -1,6 +1,6 @@
 import {Compiler} from "../../src/compile/compile";
 import {exists} from "../../src/util/fs";
-import {unlink, rm, writeFile, mkdir, readFile} from "node:fs/promises";
+import {unlink, rm, writeFile, mkdir, readFile, readdir} from "node:fs/promises";
 import {Log} from "../../src/util/log";
 import {CompileError} from "../../src/compile/compile-error";
 
@@ -506,6 +506,63 @@ describe('Compiler', () => {
 
                 expect(await exists('test/compile/css/v1/test.css')).toBe(false);
                 expect(await exists('test/compile/css/v1/test.css.map')).toBe(false);
+            } finally {
+                // Stop the watcher even if an assertion fails, so Jest can exit
+                await compiler.stop();
+            }
+        });
+    });
+
+    describe('hashed output filenames', () => {
+        const entry = {
+            baseDir: 'test/compile/scss',
+            outputConfig: {
+                directory: 'test/compile/css/v1',
+                filename: '[name].[hash].css'
+            },
+            filenames: /\.scss$/,
+            sourceMap: true,
+        };
+        const outputs = async () => (await readdir('test/compile/css/v1')).sort();
+
+        it('should remove the previous output of a file when its content changes', async () => {
+            // A different source whose name starts like the other one: its output must be kept
+            await writeFile('test/compile/scss/test.theme.scss', scssContent);
+
+            await Compiler.build().compile({entries: [entry]});
+            const first = await outputs();
+            expect(first).toHaveLength(4);
+
+            await writeFile('test/compile/scss/test.scss', scssContentChanged);
+            await Compiler.build().compile({entries: [entry]});
+            const second = await outputs();
+
+            // test.<new hash>.css and its map replace the previous ones; test.theme.* is untouched
+            expect(second).toHaveLength(4);
+            expect(second.filter(file => file.startsWith('test.theme.'))).toEqual(first.filter(file => file.startsWith('test.theme.')));
+            expect(second.filter(file => !file.startsWith('test.theme.'))).not.toEqual(first.filter(file => !file.startsWith('test.theme.')));
+            expect(second.filter(file => /^test\.[0-9a-f]{8}\.css(\.map)?$/.test(file))).toHaveLength(2);
+        });
+
+        it('should remove the previous output of a file when its content changes in watch mode', async () => {
+            const compiler = Compiler.build({
+                watch: true
+            });
+
+            await compiler.compile({entries: [entry]});
+
+            try {
+                const first = await outputs();
+                expect(first).toHaveLength(2);
+
+                // Let the watcher finish its initial scan before changing the file
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                await writeFile('test/compile/scss/test.scss', scssContentChanged);
+                await new Promise(resolve => setTimeout(resolve, 1000));
+
+                const second = await outputs();
+                expect(second).toHaveLength(2);
+                expect(second).not.toEqual(first);
             } finally {
                 // Stop the watcher even if an assertion fails, so Jest can exit
                 await compiler.stop();

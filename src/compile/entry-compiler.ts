@@ -416,6 +416,8 @@ export class EntryCompiler {
                     await rm(mapFile, {force: true});
                 }
 
+                await this.removeStaleOutputs(file, outputDir, outFilename);
+
                 if (this.manifest) {
                     const extension = path.extname(file);
                     const key = path.relative(process.cwd(), file.replace(extension, ''));
@@ -431,6 +433,34 @@ export class EntryCompiler {
             }
         }
         return true;
+    }
+
+    /**
+     * Remove the outputs of a source file other than the one just written: with `[hash]` in the template, every change
+     * produces a new file name and the previous file (and its source map) would be left behind.
+     * They are removed after writing the new file, so there is always a compiled file in place.
+     * @param file The source file path
+     * @param outputDir The output directory
+     * @param outFilename The output file name just written
+     * @private
+     */
+    private async removeStaleOutputs(file: string, outputDir: string, outFilename: string): Promise<void> {
+        // Without [hash] the output name never changes, so there is nothing to remove
+        if (!this.filename?.includes(HASH_PLACEHOLDER)) {
+            return;
+        }
+
+        const name = path.basename(file, path.extname(file));
+        const keep = [outFilename, `${outFilename}${SOURCE_MAP_EXTENSION}`];
+        const outputFiles = await readdir(outputDir, {withFileTypes: true});
+
+        await Promise.all(outputFiles
+            .filter(outputFile => outputFile.isFile() && !keep.includes(outputFile.name) && this.getBaseName(outputFile.name) === name)
+            .map(async outputFile => {
+                const stalePath = path.join(outputDir, outputFile.name);
+                log(`Deleting previous output ${stalePath}`);
+                await rm(stalePath, {force: true});
+            }));
     }
 
     /**
