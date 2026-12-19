@@ -19,19 +19,22 @@ jobs:
     if: github.ref == 'refs/heads/master'
     permissions:
       contents: write
+      # npm trusted publishing: GitHub proves the identity of this workflow to npm, so no token is needed
       id-token: write
     env:
       # Passed through the environment, not interpolated into the scripts
       INPUT_VERSION: ${{ github.event.inputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
+          # A poisoned cache could expose the publishing credentials: never cache when publishing
+          package-manager-cache: false
 
       - name: Check the version
         run: |
@@ -71,10 +74,10 @@ jobs:
           git diff --cached --quiet || git commit -m "chore: version bump to ${VERSION}"
           git tag "v${VERSION}"
 
+      # Trusted publishing (configured on npmjs.com for this repository and this workflow file) needs npm 11.5.1 or
+      # later, which Node 24 includes. The provenance statement is generated automatically.
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
+        run: npm publish --access public
 
       - name: Push the version commit and the tag
         run: git push --atomic origin "HEAD:refs/heads/master" "refs/tags/v${VERSION}"
