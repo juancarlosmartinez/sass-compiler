@@ -120,6 +120,69 @@ describe('Compiler', () => {
         }
     });
 
+    it('should remove the manifest entries of a removed directory', async () => {
+        const compiler = Compiler.build({
+            watch: true,
+        });
+
+        try {
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].[hash].css',
+                        manifest: {
+                            path: 'test/compile'
+                        }
+                    },
+                    filenames: /\.scss$/
+                }],
+            });
+
+            await rm('test/compile/scss/2nd', {recursive: true});
+
+            await waitFor(async () => Object.keys(await readManifest()).length === 1, 'the manifest entries are removed');
+            assert.deepEqual(await readManifest(), {
+                'test/compile/scss/test': 'test/compile/css/v1/test.44bd709f.css',
+            });
+            assert.equal(await exists('test/compile/css/v1/2nd'), false);
+        } finally {
+            await compiler.stop();
+        }
+    });
+
+    it('should keep an extension in a directory name in the manifest key', async () => {
+        await mkdir('test/compile/scss/themes.scss', {recursive: true});
+        await writeFile('test/compile/scss/themes.scss/dark.scss', scssContent);
+        const compiler = Compiler.build({
+            watch: true,
+        });
+
+        try {
+            await compiler.compile({
+                entries: [{
+                    baseDir: 'test/compile/scss',
+                    outputConfig: {
+                        directory: 'test/compile/css/v1',
+                        filename: '[name].css',
+                        manifest: {
+                            path: 'test/compile'
+                        }
+                    },
+                    filenames: /\.scss$/
+                }],
+            });
+            assert.equal((await readManifest())['test/compile/scss/themes.scss/dark'], 'test/compile/css/v1/themes.scss/dark.css');
+
+            await unlink('test/compile/scss/themes.scss/dark.scss');
+
+            await waitFor(async () => !('test/compile/scss/themes.scss/dark' in await readManifest()), 'the manifest entry is removed');
+        } finally {
+            await compiler.stop();
+        }
+    });
+
     it('should not keep entries of removed files when nothing is compiled', async () => {
         const config = {
             entries: [{

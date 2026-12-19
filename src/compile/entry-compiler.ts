@@ -27,6 +27,14 @@ const SOURCE_MAP_EXTENSION = '.map';
 const stripSourceMapExtension = (file: string): string =>
     file.endsWith(SOURCE_MAP_EXTENSION) ? file.slice(0, -SOURCE_MAP_EXTENSION.length) : file;
 
+/**
+ * The manifest key of a source file: its path without extension, relative to the working directory. Built from the
+ * directory and the name, so that an extension in a directory name (`themes.scss/main.scss`) is kept.
+ * @param dir The directory of the source file
+ * @param baseName The name of the source file without its extension
+ */
+const manifestKey = (dir: string, baseName: string): string => path.relative(process.cwd(), path.join(dir, baseName));
+
 type BuildOptions = {
     options?: CompilerOptions;
     manifest?: Manifest;
@@ -271,7 +279,7 @@ export class EntryCompiler {
         }
 
         if (removed && this.manifest) {
-            const key = path.relative(process.cwd(), watchPath.replace(ext, ''));
+            const key = manifestKey(path.dirname(watchPath), filename);
             this.manifest.delete(key);
             await this.manifest.save();
             log(`Removed from manifest: ${key}`);
@@ -286,14 +294,16 @@ export class EntryCompiler {
      * @private
      */
     private async doUnlinkDir(watchPath: string, baseDir: string, outputDir: string): Promise<void> {
-        const relativePath = watchPath.replace(baseDir, '');
+        const relativePath = path.relative(baseDir, watchPath);
+        if (relativePath === '' || relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+            // The base directory itself: its output directory may hold anything (even be the project root)
+            log(`Directory ${watchPath} has been removed: its outputs are kept`);
+            return;
+        }
+
         log(`Directory ${relativePath} has been removed`);
-        await rm(path.join(outputDir, relativePath), {
-            force: true,
-            recursive: true
-        }).catch(err => {
-            console.error(`Error deleting directory ${relativePath}: ${err}`);
-        });
+        await this.processOutputDir(watchPath, path.join(outputDir, relativePath));
+        await this.manifest?.save();
     }
 
     /**
@@ -345,54 +355,54 @@ export class EntryCompiler {
 
                     // Source maps are cleaned up like the CSS files they belong to
                     if (stripSourceMapExtension(file).endsWith(extension)) {
-                        if (!await exists(inputDir)) {
+                        const generatedBaseName = this.getBaseName(file);
+                        if (generatedBaseName === null) {
+                            // Not generated from the filename template: leave it alone
+                            return;
+                        }
+
+                        // A removed input directory has no sources left: its outputs are removed one by one, so
+                        // that the files the compiler did not generate are kept
+                        const inputFiles = await readdir(inputDir).catch(() => [] as string[]);
+                        const exists = inputFiles.find(inputFile => {
+                            const ext = path.extname(inputFile);
+                            return generatedBaseName == path.basename(inputFile, ext) && this.matchFile(inputFile);
+                        });
+
+                        if (!exists) {
+                            await unlink(fullPath).catch(err => {
+                                console.error(`Error deleting file ${fullPath}: ${err}`);
+                            });
+
+                            if (this.manifest) {
+                                // Same key as processFile: the source path without extension, not the output path.
+                                // The manifest is saved once the whole output directory has been processed.
+                                const key = manifestKey(inputDir, generatedBaseName);
+                                this.manifest.delete(key);
+                                log(`Removed from manifest: ${key}`);
+                            }
+                        }
+
+                        // Check if the current directory is empty and delete it if it is.
+                        const outputFiles = await readdir(outputDir);
+                        if (outputFiles.length === 0) {
                             await rm(outputDir, {
                                 force: true,
                                 recursive: true
                             }).catch(err => {
                                 console.error(`Error deleting directory ${outputDir}: ${err}`);
                             });
-                        } else {
-                            const generatedBaseName = this.getBaseName(file);
-                            if (generatedBaseName === null) {
-                                // Not generated from the filename template: leave it alone
-                                return;
-                            }
-
-                            const inputFiles = await readdir(inputDir);
-                            const exists = inputFiles.find(inputFile => {
-                                const ext = path.extname(inputFile);
-                                return generatedBaseName == path.basename(inputFile, ext) && this.matchFile(inputFile);
-                            });
-
-                            if (!exists) {
-                                await unlink(fullPath).catch(err => {
-                                    console.error(`Error deleting file ${fullPath}: ${err}`);
-                                });
-
-                                if (this.manifest) {
-                                    // Same key as processFile: the source path without extension, not the output path.
-                                    // The manifest is saved once the whole output directory has been processed.
-                                    const key = path.relative(process.cwd(), path.join(inputDir, generatedBaseName));
-                                    this.manifest.delete(key);
-                                    log(`Removed from manifest: ${key}`);
-                                }
-                            }
-
-                            // Check if the current directory is empty and delete it if it is.
-                            const outputFiles = await readdir(outputDir);
-                            if (outputFiles.length === 0) {
-                                await rm(outputDir, {
-                                    force: true,
-                                    recursive: true
-                                }).catch(err => {
-                                    console.error(`Error deleting directory ${outputDir}: ${err}`);
-                                });
-                            }
                         }
                     }
                 }
             }));
+
+            // A removed input directory whose output directory only had subdirectories
+            if (!await exists(inputDir) && await exists(outputDir) && (await readdir(outputDir)).length === 0) {
+                await rm(outputDir, {force: true, recursive: true}).catch(err => {
+                    console.error(`Error deleting directory ${outputDir}: ${err}`);
+                });
+            }
         } else {
             log(`Output directory ${outputDir} not found`);
         }
@@ -436,8 +446,7 @@ export class EntryCompiler {
                 await this.removeStaleOutputs(file, outputDir, outFilename);
 
                 if (this.manifest) {
-                    const extension = path.extname(file);
-                    const key = path.relative(process.cwd(), file.replace(extension, ''));
+                    const key = manifestKey(path.dirname(file), path.basename(file, path.extname(file)));
                     const value = path.relative(process.cwd(), outFile);
                     this.manifest.add(key, value);
                     await this.manifest.save();

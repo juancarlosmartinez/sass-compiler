@@ -325,6 +325,57 @@ describe('Compiler', () => {
         }
     });
 
+    describe('removed directories in watch mode', () => {
+        const entry = {
+            baseDir: 'test/compile/scss',
+            outputConfig: {
+                directory: 'test/compile/css/v1',
+                filename: '[name].css'
+            },
+            filenames: /\.scss$/
+        };
+
+        it('should keep the output directory when the base directory is removed', async () => {
+            const compiler = Compiler.build({watch: true});
+
+            try {
+                await compiler.compile({entries: [entry]});
+                // The output directory may hold anything, even be the project root
+                await writeFile('test/compile/css/v1/keep.txt', 'not generated');
+
+                await rm('test/compile/scss', {recursive: true});
+
+                // The removed source still removes its own output
+                await waitFor(async () => !await exists('test/compile/css/v1/test.css'), 'the css is deleted');
+                await new Promise(resolve => setTimeout(resolve, 300));
+                assert.equal(await exists('test/compile/css/v1/keep.txt'), true);
+            } finally {
+                await compiler.stop();
+            }
+        });
+
+        it('should remove only the generated files of a removed directory', async () => {
+            await mkdir('test/compile/scss/sub/deeper', {recursive: true});
+            await writeFile('test/compile/scss/sub/a.scss', scssContent);
+            await writeFile('test/compile/scss/sub/deeper/b.scss', scssContent);
+            const compiler = Compiler.build({watch: true});
+
+            try {
+                await compiler.compile({entries: [entry]});
+                await writeFile('test/compile/css/v1/sub/notes.txt', 'not generated');
+
+                await rm('test/compile/scss/sub', {recursive: true});
+
+                // The changes are processed one after another: wait for the last one
+                await waitFor(async () => (await readdir('test/compile/css/v1/sub')).join() === 'notes.txt',
+                    'only the file that was not generated is left');
+                assert.equal(await exists('test/compile/css/v1/test.css'), true);
+            } finally {
+                await compiler.stop();
+            }
+        });
+    });
+
     describe('errors', () => {
         const entry = (baseDir: string, directory: string) => ({
             baseDir,
